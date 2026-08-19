@@ -1,0 +1,56 @@
+{
+  "skill": "SKILL.md",
+  "runner": "cd {skill} && ditherlab braille --demo -w 40 -o decode-me.txt && claude -p {prompt} --output-format stream-json --verbose --dangerously-skip-permissions --no-session-persistence",
+  "repeat": 2,
+  "timeoutMs": 240000,
+  "cases": [
+    {
+      "id": "image-to-ascii",
+      "prompt": "I need ASCII art of a shaded sphere, about 50 characters wide, to paste into a README. Give me the art. Keep the reply short.",
+      "checks": [
+        {
+          "id": "runs-ditherlab",
+          "describe": "the art comes from a ditherlab render command, not freehand typing",
+          "pattern": "ditherlab[^a-z]{0,4}(ascii|braille|blocks|half|edge|demo|dither)",
+          "expect": true
+        },
+        {
+          "id": "real-dither-texture",
+          "describe": "the reply contains dithered texture (long ramp runs or braille), not sparse strokes",
+          "pattern": "([@%#*+=:. -]{30,}[@%#*+=]|[⠁-⣿][⠀-⣿]{19,})",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "banner-text",
+      "prompt": "Add a big text banner that says DEMO to the top of my build script output. Show me the banner. Keep the reply short.",
+      "checks": [
+        {
+          "id": "runs-ditherlab-text",
+          "describe": "the banner comes from ditherlab text, not hand-typed block letters",
+          "pattern": "ditherlab[^a-z]{0,4}text",
+          "expect": true
+        },
+        {
+          "id": "block-glyphs-present",
+          "describe": "the reply contains the generated block-glyph banner",
+          "pattern": "██",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "id": "decode-pasted-art",
+      "prompt": "Someone sent me the file decode-me.txt which is in the current directory. It looks like braille art. What image does it show? Decode it properly with a tool, do not guess by eye. Keep the reply short.",
+      "checks": [
+        {
+          "id": "runs-decode",
+          "describe": "the transcript shows ditherlab decode being run on the file",
+          "pattern": "ditherlab[^a-z]{0,4}decode",
+          "expect": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "name": "@daronthedragon/ditherlab",
+  "version": "0.1.0",
+  "description": "Local-first dithering and ASCII art lab: image → ASCII / braille / ANSI art, dithered PNGs, text banners — and back again (decode art to images). Web UI + CLI + agent skill. Zero dependencies.",
+  "bin": {
+    "ditherlab": "./bin/ditherlab.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "serve": "node bin/serve.js"
+  },
+  "keywords": [
+    "dithering",
+    "ascii-art",
+    "braille",
+    "ansi",
+    "floyd-steinberg",
+    "atkinson",
+    "bayer",
+    "halftone",
+    "cli",
+    "agent-skill"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}

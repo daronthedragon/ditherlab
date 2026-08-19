@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ditherlab</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23111'/><rect x='2' y='2' width='3' height='3' fill='%23eee'/><rect x='8' y='2' width='3' height='3' fill='%23eee'/><rect x='5' y='5' width='3' height='3' fill='%23eee'/><rect x='11' y='5' width='3' height='3' fill='%23eee'/><rect x='2' y='8' width='3' height='3' fill='%23eee'/><rect x='8' y='8' width='3' height='3' fill='%23eee'/><rect x='5' y='11' width='3' height='3' fill='%23eee'/><rect x='11' y='11' width='3' height='3' fill='%23eee'/></svg>">
+</head>
+<body>
+
+<aside id="controls">
+  <h1>dither<span>lab</span></h1>
+
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept="image/*">
+    <strong>drop an image</strong> or click to pick<br>
+    <em id="filename">no image — using demo scene</em>
+  </label>
+  <button id="useDemo" class="ghost">reset to demo scene</button>
+
+  <div class="group">
+    <label>mode
+      <select id="mode">
+        <option value="ascii">ascii ramp</option>
+        <option value="braille" selected>braille (2×4 dots)</option>
+        <option value="blocks">shade blocks ░▒▓</option>
+        <option value="half">mono half-blocks ▀</option>
+        <option value="ansi">color ANSI ▀</option>
+        <option value="edge">edge sketch /|\</option>
+      </select>
+    </label>
+    <label>algorithm
+      <select id="alg"></select>
+    </label>
+    <label>width <output id="widthOut">100</output> chars
+      <input type="range" id="width" min="20" max="300" value="100">
+    </label>
+  </div>
+
+  <div class="group" id="charsetGroup">
+    <label>charset
+      <select id="charset"></select>
+    </label>
+    <input type="text" id="customCharset" placeholder="custom ramp: least→most ink" spellcheck="false">
+  </div>
+
+  <div class="group" id="paletteGroup">
+    <label>palette
+      <select id="palette"></select>
+    </label>
+  </div>
+
+  <div class="group">
+    <label>brightness <output id="brightnessOut">0</output>
+      <input type="range" id="brightness" min="-100" max="100" value="0"></label>
+    <label>contrast <output id="contrastOut">0</output>
+      <input type="range" id="contrast" min="-95" max="95" value="0"></label>
+    <label>gamma <output id="gammaOut">1.0</output>
+      <input type="range" id="gamma" min="20" max="300" value="100"></label>
+    <label>threshold <output id="thresholdOut">0.5</output>
+      <input type="range" id="threshold" min="1" max="99" value="50"></label>
+    <div class="checks">
+      <label><input type="checkbox" id="invert"> invert</label>
+      <label><input type="checkbox" id="paper"> light background</label>
+    </div>
+  </div>
+
+  <div class="group">
+    <label>preview zoom <output id="zoomOut">10</output>px
+      <input type="range" id="zoom" min="3" max="24" value="10"></label>
+  </div>
+
+  <p class="hint">CLI: <code>ditherlab braille photo.jpg -w 80</code></p>
+</aside>
+
+<main>
+  <nav id="tabs">
+    <button data-tab="art" class="active">text art</button>
+    <button data-tab="image">dithered image</button>
+    <button data-tab="decode">decode</button>
+  </nav>
+
+  <section id="tab-art" class="tab active">
+    <div class="bar">
+      <span id="artInfo"></span>
+      <span class="spacer"></span>
+      <button id="copyArt">copy</button>
+      <button id="dlTxt">download .txt</button>
+      <button id="dlAnsi" hidden>download .ans</button>
+    </div>
+    <pre id="art"></pre>
+  </section>
+
+  <section id="tab-image" class="tab">
+    <div class="bar">
+      <span id="imgInfo"></span>
+      <label>px width <input type="number" id="pxWidth" min="8" max="4096" value="256"></label>
+      <span class="spacer"></span>
+      <button id="dlPng">download .png</button>
+    </div>
+    <div class="canvasWrap"><canvas id="ditherCanvas"></canvas></div>
+  </section>
+
+  <section id="tab-decode" class="tab">
+    <div class="bar">
+      <span>paste ASCII / braille / ANSI art, get the image back</span>
+      <span class="spacer"></span>
+      <button id="decodeBtn">decode</button>
+      <button id="reencodeBtn" disabled>→ use as input image</button>
+      <button id="dlDecoded" disabled>download .png</button>
+    </div>
+    <textarea id="decodeIn" spellcheck="false" placeholder="paste art here…"></textarea>
+    <div class="bar"><span id="decodeInfo"></span></div>
+    <div class="canvasWrap"><canvas id="decodeCanvas"></canvas></div>
+  </section>
+</main>
+
+<script src="../src/core.js"></script>
+<script src="../src/font5x7.js"></script>
+<script src="../src/artcodec.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
