@@ -833,6 +833,13 @@
     copyText(url, null, "share link copied (settings only, not the image)");
   });
   $("resetTone").addEventListener("click", () => { for (const k of ["brightness", "contrast", "gamma", "sharpen", "blur", "invert", "paper", "levels", "localContrast"]) S[k] = DEFAULTS[k]; syncAll(); schedule(); });
+  $("copyImg").addEventListener("click", async () => {
+    try {
+      const blob = await new Promise((res) => artToCanvas(lastArt, { paper: S.paper }).toBlob(res, "image/png"));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      flash($("copyImg"), "copied!"); toast("PNG copied to the clipboard");
+    } catch (e) { toast("image clipboard not available here (" + (e.message || e) + ") — use download ▾ → .png"); }
+  });
   $("copyMd").addEventListener("click", () => {
     const plain = codec.stripAnsi(lastArt);
     const md = "```\n" + plain + "\n```\n\n<sub>`" + cliCommand() + "` — made with [ditherlab](https://github.com/daronthedragon/ditherlab).</sub>\n";

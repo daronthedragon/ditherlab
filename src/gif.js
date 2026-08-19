@@ -107,7 +107,94 @@ const GifEncoder = (() => {
     return encode(frames, { width: first.width, height: first.height, palette, delay: opts.delay, loop: opts.loop });
   }
 
-  return { lzw, encode, fromImages, exactPalette };
+  // ------------------------------------------------ decoder
+
+  function lzwDecode(bytes, minCodeSize, expectLen) {
+    const CLEAR = 1 << minCodeSize, EOI = CLEAR + 1;
+    let codeSize, dict, prev, acc = 0, nbits = 0, pos = 0;
+    const out = new Uint8Array(expectLen);
+    let op = 0;
+    const reset = () => { dict = []; for (let i = 0; i < CLEAR; i++) dict.push([i]); dict.push(null, null); codeSize = minCodeSize + 1; prev = null; };
+    reset();
+    while (op < expectLen) {
+      while (nbits < codeSize && pos < bytes.length) { acc |= bytes[pos++] << nbits; nbits += 8; }
+      if (nbits < codeSize) break;
+      const code = acc & ((1 << codeSize) - 1); acc >>>= codeSize; nbits -= codeSize;
+      if (code === CLEAR) { reset(); continue; }
+      if (code === EOI) break;
+      let entry;
+      if (code < dict.length && dict[code]) entry = dict[code];
+      else if (prev) entry = prev.concat([prev[0]]);
+      else break;
+      for (let i = 0; i < entry.length && op < expectLen; i++) out[op++] = entry[i];
+      if (prev && dict.length < 4096) dict.push(prev.concat([entry[0]]));
+      prev = entry;
+      if (dict.length === (1 << codeSize) && codeSize < 12) codeSize++;
+    }
+    return out;
+  }
+
+  /**
+   * Decode a GIF (87a/89a) into composited RGBA frames.
+   * Returns { width, height, frames: [{ data, width, height, delay (cs) }], loop }
+   */
+  function decode(buf) {
+    const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    const sig = String.fromCharCode(b[0], b[1], b[2], b[3], b[4], b[5]);
+    if (!/^GIF8[79]a$/.test(sig)) throw new Error("not a GIF");
+    const u16 = (i) => b[i] | (b[i + 1] << 8);
+    const W = u16(6), H = u16(8), flags = b[10], bgIndex = b[11];
+    let pos = 13, gct = null;
+    if (flags & 0x80) { const n = 1 << ((flags & 7) + 1); gct = b.subarray(pos, pos + n * 3); pos += n * 3; }
+    const frames = [];
+    let loop = null, delay = 10, disposal = 0, transparent = -1;
+    let canvas = new Uint8ClampedArray(W * H * 4); // starts transparent black
+    let prevCanvas = null;
+    const readSubBlocks = () => { const parts = []; let total = 0; while (pos < b.length) { const n = b[pos++]; if (!n) break; parts.push(b.subarray(pos, pos + n)); total += n; pos += n; } const out = new Uint8Array(total); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
+    while (pos < b.length) {
+      const tag = b[pos++];
+      if (tag === 0x3b) break;
+      if (tag === 0x21) {
+        const label = b[pos++];
+        if (label === 0xf9) { const n = b[pos++]; const pk = b[pos]; disposal = (pk >> 2) & 7; delay = u16(pos + 1); transparent = pk & 1 ? b[pos + 3] : -1; pos += n; readSubBlocks(); }
+        else if (label === 0xff) { const n = b[pos++]; const app = String.fromCharCode.apply(null, b.subarray(pos, pos + n)); pos += n; const data = readSubBlocks(); if (/^NETSCAPE2.0|^ANIMEXTS1.0/.test(app) && data.length >= 3) loop = data[1] | (data[2] << 8); }
+        else { pos++; readSubBlocks(); }
+        continue;
+      }
+      if (tag !== 0x2c) throw new Error("bad GIF block 0x" + tag.toString(16));
+      const left = u16(pos), top = u16(pos + 2), fw = u16(pos + 4), fh = u16(pos + 6), fflags = b[pos + 8]; pos += 9;
+      let ct = gct;
+      if (fflags & 0x80) { const n = 1 << ((fflags & 7) + 1); ct = b.subarray(pos, pos + n * 3); pos += n * 3; }
+      const interlaced = !!(fflags & 0x40);
+      const minCode = b[pos++];
+      const data = readSubBlocks();
+      const idx = lzwDecode(data, minCode, fw * fh);
+      if (disposal === 3) prevCanvas = new Uint8ClampedArray(canvas);
+      // paint
+      let rowOrder = null;
+      if (interlaced) { rowOrder = []; for (let y = 0; y < fh; y += 8) rowOrder.push(y); for (let y = 4; y < fh; y += 8) rowOrder.push(y); for (let y = 2; y < fh; y += 4) rowOrder.push(y); for (let y = 1; y < fh; y += 2) rowOrder.push(y); }
+      for (let r = 0; r < fh; r++) {
+        const y = interlaced ? rowOrder[r] : r, cy = top + y;
+        if (cy >= H) continue;
+        for (let x = 0; x < fw; x++) {
+          const cx = left + x; if (cx >= W) continue;
+          const ci = idx[r * fw + x];
+          if (ci === transparent || !ct) continue;
+          const o = (cy * W + cx) * 4;
+          canvas[o] = ct[ci * 3]; canvas[o + 1] = ct[ci * 3 + 1]; canvas[o + 2] = ct[ci * 3 + 2]; canvas[o + 3] = 255;
+        }
+      }
+      frames.push({ data: new Uint8ClampedArray(canvas), width: W, height: H, delay: delay || 10 });
+      // dispose for the next frame
+      if (disposal === 2) { for (let y = top; y < Math.min(H, top + fh); y++) for (let x = left; x < Math.min(W, left + fw); x++) { const o = (y * W + x) * 4; canvas[o] = canvas[o + 1] = canvas[o + 2] = canvas[o + 3] = 0; } }
+      else if (disposal === 3 && prevCanvas) canvas = prevCanvas;
+      disposal = 0; transparent = -1; delay = 10;
+    }
+    void bgIndex;
+    return { width: W, height: H, frames, loop };
+  }
+
+  return { lzw, encode, fromImages, exactPalette, lzwDecode, decode };
 })();
 
 if (typeof module !== "undefined" && module.exports) module.exports = GifEncoder;

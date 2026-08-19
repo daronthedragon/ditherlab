@@ -2,11 +2,11 @@
 
 # ditherlab
 
-**Dithering & ASCII art, both directions: image, video, webcam, 2D scene description, or 3D scene → braille / ASCII / symbol-matched ANSI / animated GIF / asciinema, and art → image again. Built-in JPEG + PNG decoding, auto-tuned settings, exact-font glyph matching, a self-scoring loop. Local web UI, CLI, MCP server, and an agent skill with themes, exemplars, and references. Zero dependencies — really: photos need no ffmpeg.**
+**Dithering & ASCII art, both directions: image, video, webcam, 2D scene description, or 3D scene → braille / ASCII / symbol-matched ANSI / animated GIF / asciinema, and art → image again. Built-in PNG + JPEG + GIF decoding, auto-tuned settings, exact-font glyph matching, a self-scoring loop, and real pixels in terminals that can show them (kitty / iTerm2 / sixel). Local web UI, CLI, MCP server, and an agent skill with themes, exemplars, and references. Zero dependencies — really: photos and GIFs need no ffmpeg.**
 
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blueviolet)](package.json)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/tests-67%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-74%20passing-brightgreen)](#development)
 [![Showcase](https://img.shields.io/badge/showcase-every%20theme%20%26%20mode-ff8fc8)](https://daronthedragon.github.io/ditherlab/web/showcase.html)
 [![Live](https://img.shields.io/badge/web%20UI-live-7ee0b4)](https://daronthedragon.github.io/ditherlab/web/)
 [![MCP](https://img.shields.io/badge/MCP-server-8a7bff)](#agents-cli-mcp-skill-themes)
@@ -115,7 +115,7 @@ git clone https://github.com/daronthedragon/ditherlab.git
 node ditherlab/bin/serve.js
 ```
 
-Drag, paste (Ctrl+V), drop a video, or point a webcam at it; pick a theme chip or dial in the mode, dither, tone and palette; hit **auto ✦** to let it search; copy the art, the equivalent CLI line, or a share link; record the preview to an animated GIF. Tabs: Text art, Compare (every algorithm / mode / palette side by side), Dithered image, Scene (the DSL editor with live preview), 3D (spin, extruded text), Decode (with an undither slider), Banner (bitmap font or any browser font through the pipeline), Themes. The **exact font** toggle matches shapes against your actual display font's glyphs, and download ▾ → glyph atlas exports that font for the CLI.
+Drag, paste (Ctrl+V), drop a video, or point a webcam at it; pick a theme chip or dial in the mode, dither, tone and palette; hit **auto ✦** to let it search; copy the art (text or PNG), the equivalent CLI line, or a share link; record the preview to an animated GIF. Tabs: Text art, Compare (every algorithm / mode / palette side by side), Dithered image, Scene (the DSL editor with live preview), 3D (spin, extruded text), Decode (with an undither slider), Banner (bitmap font or any browser font through the pipeline), Themes. The **exact font** toggle matches shapes against your actual display font's glyphs, and download ▾ → glyph atlas exports that font for the CLI.
 
 <p align="center">
   <img src="assets/web-ui.png" width="900"
@@ -130,7 +130,7 @@ Drag, paste (Ctrl+V), drop a video, or point a webcam at it; pick a theme chip o
 node ditherlab/bin/ditherlab.js braille photo.jpg -w 70
 ```
 
-PNG, **JPEG (baseline + progressive, EXIF-rotated)**, BMP, PGM/PPM decode with zero dependencies — the JPEG decoder is ~350 lines and measures 60+ dB PSNR against ffmpeg on 4:4:4 files. WebP/GIF/TIFF/video use `ffmpeg` if it is on PATH.
+PNG, **JPEG (baseline + progressive, EXIF-rotated)**, **GIF (every frame: disposal, transparency, interlace)**, BMP, PGM/PPM decode with zero dependencies — the JPEG decoder is ~350 lines and measures 60+ dB PSNR against ffmpeg on 4:4:4 files; the GIF decoder reproduces this tool's own encoder output frame-exactly and matches ffmpeg on files from the wild. WebP/TIFF/video use `ffmpeg` if it is on PATH.
 
 ## Commands
 
@@ -150,9 +150,11 @@ PNG, **JPEG (baseline + progressive, EXIF-rotated)**, BMP, PGM/PPM decode with z
 | `ditherlab auto <img>` | **auto-tune**: search ~100 settings, score each by how much source structure survives the round trip, print the best art + its command; `--save-theme` |
 | `ditherlab score <art> <img>` | 0..1 structural score of any art against an image — judge an attempt (yours or the tool's) before shipping it |
 | `ditherlab inspect <img>` | facts before rendering: tones, colorfulness, transparency, edge density, dominant colors, suggested flags, width for 24/40 rows |
-| `ditherlab gallery [name\|tag]` | 30 hand-authored exemplars with proportion/stroke notes (cat, rocket, house, heart, frames, shaded sphere, isometric cube…) |
+| `ditherlab gallery [name\|tag]` | 37 exemplars (30 hand-authored, 7 generated with their commands) with proportion/stroke notes (cat, rocket, house, heart, frames, shaded sphere, isometric cube…) |
 | `ditherlab font <atlas.json>` | install a glyph atlas exported from the web UI — `shape` and `render` then match that exact font |
-| `ditherlab play <video\|gif>` | animate in the terminal, or `-o out.gif` / `out.cast` (asciinema v2) / `out.txt` (ffmpeg); `--demo` animates the test scene |
+| `ditherlab play <video\|gif>` | animate in the terminal, or `-o out.gif` / `out.cast` (asciinema v2) / `out.txt` (GIF natively, video via ffmpeg); `--demo` animates the test scene |
+| `ditherlab show <img>` | **real pixels** in terminals that support them — kitty graphics, iTerm2 inline images, or sixel (dithered with `-p`/`-a`/`--colors N` first); falls back to text art in pipes and plain terminals. `sixel` / `kitty` / `iterm` force a protocol |
+| `ditherlab term` | what this terminal supports (truecolor, kitty, iTerm2, sixel, unicode) and the best protocol; `--json` |
 | `ditherlab color <img>` | ramp characters with a truecolor foreground per cell |
 | `ditherlab edge <img>` | Sobel edge sketch with `-\|/\` strokes |
 | `ditherlab dither <img> -o out.png` | dithered image file (`-p bw gray4 gray16 gb cga amber green` or `"#hex,#hex"`) |
@@ -183,6 +185,12 @@ Common flags: `-w` width in chars (defaults to the terminal width on a TTY), `--
 
 <sub>`ditherlab ansi photo.jpg -w 64 -p gb` — truecolor `▀` half-blocks (two pixels per character), here quantized to the Game Boy palette. The image is a real captured run, rendered to SVG with [runshot](https://github.com/daronthedragon/runshot). Raw escapes: [examples/sphere.ans](examples/sphere.ans).</sub>
 
+## Terminal graphics: pixels when the terminal can
+
+Text art is a fallback; many terminals display real images. `ditherlab term` asks the terminal (kitty graphics query + DA1 for sixel, then environment heuristics) and `ditherlab show photo.jpg` sends the image the best way it can: **kitty** (kitty, WezTerm, Ghostty, Konsole), **iTerm2** inline images, or **sixel** (xterm, mlterm, foot, mintty, Windows Terminal 1.22+, VS Code). Sixel is palettized, so the dithering pipeline is the point: `ditherlab show photo.jpg --protocol sixel -p auto:64 -a floyd-steinberg` or `-p gb -a bayer4` for the retro look. In a pipe or a plain terminal `show` prints text art instead, so scripts can always call it. The sixel encoder is verified index-exact by a built-in decoder (`term.decodeSixel`); the kitty path chunks a PNG (4 KiB base64 pieces); iTerm2 uses OSC 1337.
+
+Classic ANSI art from the BBS era (`.ans` / `.nfo`) is CP437, not UTF-8: `decode`, `render`, `score` and `side` read it transparently (SAUCE trailer stripped), so `ditherlab render old.ans -o old.png` gives you a faithful picture of a 1994 file. Wide characters (CJK, emoji) are measured correctly in `frame` and `side`.
+
 ## Tone: auto-levels and local contrast
 
 Dithering is only as good as the tones it is fed. `--levels` stretches the 1st–99th percentile to full range (hazy skies and murky interiors come alive; measured +0.02 on the structural score for a foggy 4K wallpaper); `--clahe 0.4` is a CLAHE-lite local-contrast pass (tiled histogram equalization with a clip limit, bilinearly blended) for detail hiding in shadows. `auto` tries `--levels` on its winner as a second stage. Both are sliders in the web UI.
@@ -204,25 +212,31 @@ Dithering is only as good as the tones it is fed. `--levels` stretches the 1st�
 
 ```
                        ____
-                __4######@00###66._
-             __###############@050$+_.
+                __4###00#@00###66._
+             __###############@050$$+_.
            _###0#################0#0#&#0+_
-          =$##$00$5##########0#@#$#8#$#&.
-         #0#$00#0*#2@$@@$##$@0#0$#&$#004#0#$_
-        @80%?8@4/('<&)''\\%"%37038#@$94@@07%0#3,
-        50("> /       ?\> ^"^'"#""<$0@@0@@0/\]"^\
-        $7+,                  '\&\-7@@/\\//22</> "
-        #<                        )))3^^&^,^^9<^ \'
-        ^                           ''(^( ^(/ !!
-                                        '<?//) \
-         <                                   \
-          ^
-                      _^@@&,_
-                     />#%#$####=66@4>
-                  /)!<#&########0###*
-                  / !^*$#######0#052%>\
-                     "(4$@000##500@0[<\>
-                         "### Geometry first: the scene DSL
+          #00##9#$0#0#0###########@#$#8#$#&.
+         ##@#5004&*$0@#0####$#0#0##&$#004#0#$_
+        ##$&8^)>>^7\8?00/7777760##$##@0@@07%0#3,
+        ###^><^   ''  / ^\/^\?704##9#&#$0@@@@//"\
+        8&^\                  \/"'")\7//0\\\!/>^
+        5/(                     \ < \^"^"("\-"'/
+        *                           >! ''(?\^ ( ''
+        ">                             , ?\  >\
+         "                              '
+
+
+                        ^ /  ,) , -<
+                    _/>/\<2<>4^\/&</
+                   ><<22$0##@6&4@@@66^
+                     !>"$#50$##@@508##/
+                       "<>"$%$&$$#)3^/\
+                             ^^^^"" '
+```
+
+<sub>`ditherlab 3d torus --rx 0.9 --ry 0.6 -w 56 --mode shape` — every 6×8 cell picks the glyph whose bitmap best matches its pixels (least squares against the 5×7 font), blended with a dithered tone target. Contours become `( ) / \\ < > ^ '` and tone becomes `$ @ # 0`, without anyone choosing characters.</sub>
+
+### Geometry first: the scene DSL
 
 ```
  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .
@@ -280,15 +294,9 @@ Dithering is only as good as the tones it is fed. `--levels` stretches the 1st�
 
 `ditherlab auto photo.jpg --mode braille -w 80` renders every combination of a small grid (algorithm × contrast × sharpen × threshold × …), decodes each result back to pixels — or rasterizes it, for ramp modes, so glyph legibility counts — and scores it by zero-mean normalized cross-correlation of luminance and of edge maps against the source. Contrast-invariant, so it rewards *structure surviving*, not tonal agreement. ~100 candidates take about half a second; the top three come back as ready-to-run commands, and `--save-theme name --use-when "…"` keeps the winner. The web UI's **auto ✦** button and the MCP `auto_tune` tool do the same.
 
-## The other direction: decoding7$907#[( \
-                            " "?/'^'
-```
-
-<sub>`ditherlab 3d torus --rx 0.9 --ry 0.6 -w 56 --mode shape` — every 6×8 cell picks the glyph whose bitmap best matches its pixels (least squares against the 5×7 font), blended with a dithered tone target. Contours become `( ) / \\ < > ^ '` and tone becomes `$ @ # 0`, without anyone choosing characters.</sub>
-
 ## The other direction: decoding
 
-`decode` turns art back into pixels. Braille decodes losslessly (each character carries 8 exact bits); ramp art decodes by character density with automatic charset detection; ANSI art decodes to full color, including 256-color and 16-color escapes from files in the wild.
+`decode` turns art back into pixels. Braille decodes losslessly (each character carries 8 exact bits); ramp art decodes by character density with automatic charset detection; ANSI art decodes to full color, including 256-color and 16-color escapes from files in the wild, and CP437 `.ans`/`.nfo` files are read as such.
 
 ```bash
 ditherlab braille --demo -w 40 -o art.txt
@@ -331,7 +339,7 @@ Round-tripping is tested: encode → decode → encode reproduces the identical 
 Three ways in, one core:
 
 - **CLI** — everything above; `--json` returns `{text, cols, rows, mode, command}`.
-- **MCP server** — `claude mcp add ditherlab -- node /path/to/ditherlab/src/mcp.js` (or any MCP client). 13 tools: `render_text_art`, `render_3d` (primitives, CSG scenes, extruded text), `draw_scene`, `auto_tune`, `score_art`, `banner`, `gallery`, `decode_art` (returns the image inline), `render_art_image`, `dither_image`, `list_themes`, `save_theme`, `info` — and resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`, `ditherlab://skill`. Zero-dependency JSON-RPC over stdio.
+- **MCP server** — `claude mcp add ditherlab -- node /path/to/ditherlab/src/mcp.js` (or any MCP client). 14 tools: `render_text_art`, `render_3d` (primitives, CSG scenes, extruded text), `draw_scene`, `auto_tune`, `score_art`, `banner`, `gallery`, `decode_art` (returns the image inline), `render_art_image`, `dither_image`, `list_themes`, `save_theme`, `info` — and resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`, `ditherlab://skill`. Zero-dependency JSON-RPC over stdio.
 - **Skill** — `skill/SKILL.md` + `skill/references/` teach an agent *when* to use the tool, *how* to pick mode/width per medium, how to compute 3D and geometry into pixels before encoding, and how to hand-draw with measured technique when a diagram is the right answer:
   - `references/ascii-fundamentals.md` — the 1:2 cell, measured glyph densities, stroke vocabulary, Unicode families, medium limits
   - `references/3d-and-shading.md` — `ditherlab 3d`, the ten-line PGM compute-first method, isometric/perspective, shading order, materials
@@ -366,7 +374,7 @@ The skill ships with an eval (`skill/eval.json`, runnable with [skillsmith](http
 npm test
 ```
 
-67 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
+74 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
 conservation, Bayer and blue-noise matrix properties, Hilbert coverage,
 palette purity, auto-palette bounds), exact braille / quadrant / sextant and
 PNG round-trips, ANSI encode/decode fidelity, HTML/SVG export, GIF LZW verified
@@ -376,7 +384,7 @@ library and matcher, auto-levels and local contrast, the 8×16 atlas and mono
 banners, 3D renderer geometry and CSG, scene DSL parsing
 and placement, distance fields, tuner ordering, glyph atlases, gallery
 integrity, shape-mode behaviour, theme resolution, the MCP handler and
-resources, hand-built BMP fixtures, CLI end-to-end.
+resources, hand-built BMP fixtures, the GIF decoder (own frames exact, hand-built disposal/transparency/interlace fixtures), the sixel encoder against its decoder, kitty/iTerm2 framing and terminal detection, CP437 and SAUCE handling, wide-character widths, CLI end-to-end. Unit tests run on Ubuntu and Windows in CI.
 `web/qa.html` drives every control of the UI in a real browser; `tools/qa.js`
 runs it unattended over the DevTools protocol (Node's built-in WebSocket, no
 dependencies) against headless Chrome/Edge and fails on any error — CI runs it
@@ -386,14 +394,18 @@ Pages rebuilds the showcase and docs from real renders on deploy.
 
 Layout: `src/core.js` (tone pipeline, 18 dither algorithms, palettes, filters,
 SDF 3D renderer), `src/artcodec.js` (encoders, decoders, shape matcher,
-rasterizer, exporters), `src/gif.js` (GIF89a encoder), `src/symbols.js` (symbol
+rasterizer, exporters), `src/gif.js` (GIF89a encoder + decoder), `src/symbols.js` (symbol
 library + matcher), `src/scene.js` (2D DSL + 3D scene parser + distance
 fields), `src/tune.js` (auto-tune scoring and search) are pure and shared
-verbatim by the browser and Node; `src/jpeg.js` is the JPEG decoder. `src/imageio.js` is Node-only file I/O (PNG
-codec from the spec, BMP, PNM, ffmpeg fallback + frame streaming),
+verbatim by the browser and Node; `src/jpeg.js` is the JPEG decoder, `src/term.js` the sixel / kitty / iTerm2 encoders and terminal detection. `src/imageio.js` is Node-only file I/O (PNG
+codec from the spec, BMP, PNM, CP437 text, ffmpeg fallback + frame streaming),
 `src/themes.js` the theme store, `src/mcp.js` the MCP server. `bin/ditherlab.js`
 is the CLI, `web/` the UI (with a render worker and a PWA shell). No build
 step anywhere.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

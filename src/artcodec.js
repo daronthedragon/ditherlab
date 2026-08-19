@@ -536,17 +536,17 @@ const ArtCodec = (() => {
     const pad = opts.pad == null ? 1 : opts.pad;
     const lines = String(text).replace(/\r/g, "").split("\n");
     while (lines.length && stripAnsi(lines[lines.length - 1]).trim() === "") lines.pop();
-    const width = Math.max.apply(null, lines.map((l) => [...stripAnsi(l)].length).concat([1]));
+    const width = Math.max.apply(null, lines.map((l) => strWidth(l)).concat([1]));
     const inner = width + pad * 2;
     let top = hz.repeat(inner);
     if (opts.title) {
       const t = " " + opts.title + " ";
-      const left = Math.max(0, Math.floor((inner - [...t].length) / 2));
-      top = hz.repeat(left) + t + hz.repeat(Math.max(0, inner - left - [...t].length));
+      const left = Math.max(0, Math.floor((inner - strWidth(t)) / 2));
+      top = hz.repeat(left) + t + hz.repeat(Math.max(0, inner - left - strWidth(t)));
     }
     const out = [tl + top + tr];
     for (const l of lines) {
-      const vis = [...stripAnsi(l)].length;
+      const vis = strWidth(l);
       out.push(vl + " ".repeat(pad) + l + " ".repeat(width - vis + pad) + vr);
     }
     out.push(bl + hz.repeat(inner) + br);
@@ -634,6 +634,15 @@ const ArtCodec = (() => {
 
   const ESC_RE = /\x1b\[[0-9;]*m/g;
   function stripAnsi(text) { return String(text).replace(ESC_RE, ""); }
+
+  // Terminal cell width of a code point: 0 (combining), 2 (East Asian wide / emoji), else 1.
+  function charWidth(cp) {
+    if (cp === 0) return 0;
+    if ((cp >= 0x0300 && cp <= 0x036f) || (cp >= 0x200b && cp <= 0x200f) || (cp >= 0xfe00 && cp <= 0xfe0f) || (cp >= 0x20d0 && cp <= 0x20ff) || cp === 0x200d) return 0;
+    if ((cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0xa4cf && cp !== 0x303f) || (cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe30 && cp <= 0xfe4f) || (cp >= 0xff00 && cp <= 0xff60) || (cp >= 0xffe0 && cp <= 0xffe6) || (cp >= 0x1f300 && cp <= 0x1f64f) || (cp >= 0x1f680 && cp <= 0x1f6ff) || (cp >= 0x1f900 && cp <= 0x1f9ff) || (cp >= 0x20000 && cp <= 0x3fffd)) return 2;
+    return 1;
+  }
+  function strWidth(s) { let w = 0; for (const ch of stripAnsi(s)) w += charWidth(ch.codePointAt(0)); return w; }
 
   // xterm 256-color index → rgb.
   function xterm256(n) {
@@ -1110,7 +1119,7 @@ const ArtCodec = (() => {
     renderAscii, renderShape, renderBraille, renderHalfMono, renderQuadrant, renderSextant,
     renderAnsi, renderSymbols, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, glyphTable, atlasTable, toneRGB, fontAtlasFor, FONT16,
     textBitmap, renderBanner, render,
-    stripAnsi, parseAnsiLine, toHtml, toSvg, xterm256, limitColors,
+    stripAnsi, parseAnsiLine, toHtml, toSvg, xterm256, limitColors, charWidth, strWidth,
     detectKind, decodeBraille, decodeQuadrant, decodeSextant, decodeRamp, decodeAnsi, decode,
   };
 })();

@@ -28,17 +28,17 @@
     <button role="tab" data-tab="themes">Themes</button>
   </nav>
   <div class="right">
-    <button id="themeBtn" class="icon" title="toggle light / dark (T)">◐</button>
-    <a class="icon" href="showcase.html" title="showcase: every theme, mode and algorithm rendered">✦</a>
-    <a class="icon" href="docs.html" title="docs">?</a>
-    <a class="icon" href="https://github.com/daronthedragon/ditherlab" target="_blank" rel="noopener" title="source on GitHub">⌥</a>
+    <button id="themeBtn" class="icon" title="toggle light / dark (T)" aria-label="toggle light or dark theme">◐</button>
+    <a class="icon" href="showcase.html" title="showcase: every theme, mode and algorithm rendered" aria-label="showcase">✦</a>
+    <a class="icon" href="docs.html" title="docs" aria-label="documentation">?</a>
+    <a class="icon" href="https://github.com/daronthedragon/ditherlab" target="_blank" rel="noopener" title="source on GitHub" aria-label="source on GitHub">⌥</a>
   </div>
 </header>
 
 <aside id="side">
   <section class="panel">
     <h2>Source</h2>
-    <label class="drop" id="drop" tabindex="0">
+    <label class="drop" id="drop" tabindex="0" role="button" aria-label="drop an image or video, or click to choose a file">
       <input type="file" id="file" accept="image/*,video/*,.txt,.ans">
       <span class="big">Drop an image or video</span>
       <span class="small">click · paste (Ctrl+V) · drag · .txt/.ans to decode</span>
@@ -47,8 +47,8 @@
     <div class="row">
       <button id="useDemo" class="ghost" title="built-in test scene (D)">demo</button>
       <button id="camBtn" class="ghost" title="live webcam">webcam</button>
-      <button id="rotBtn" class="ghost" title="rotate 90°">↻</button>
-      <button id="flipBtn" class="ghost" title="mirror">⇋</button>
+      <button id="rotBtn" class="ghost" title="rotate 90°" aria-label="rotate 90 degrees">↻</button>
+      <button id="flipBtn" class="ghost" title="mirror" aria-label="mirror horizontally">⇋</button>
       <button id="cropBtn" class="ghost" title="drag a rectangle in the source view, then crop" disabled>crop</button>
     </div>
     <div id="motion" class="row" hidden>
@@ -185,6 +185,7 @@
       <button id="autoBtn" title="search settings for the best structural match (auto-tune)">auto ✦</button>
       <button id="copyCli" title="copy the equivalent CLI command">copy CLI</button>
       <button id="copyMd" title="copy a README-ready markdown snippet (code block + command)">copy README</button>
+      <button id="copyImg" title="copy the art as a PNG image to the clipboard">copy image</button>
       <div class="menu">
         <button id="dlMenuBtn">download ▾</button>
         <div class="menuList" id="dlMenu">
@@ -198,7 +199,7 @@
       </div>
     </div>
     <div class="stage" id="stage">
-      <pre id="art" tabindex="0" aria-live="polite"></pre>
+      <pre id="art" tabindex="0" aria-live="polite" aria-label="rendered text art"></pre>
       <canvas id="srcCanvas" hidden></canvas>
       <div id="cropBox" hidden></div>
     </div>

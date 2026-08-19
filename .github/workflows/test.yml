@@ -2,7 +2,10 @@ name: test
 on: [push, pull_request]
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -10,6 +13,8 @@ jobs:
           node-version: 22
       - run: node --test
       - name: browser QA (headless Chrome over DevTools protocol)
+        if: matrix.os == 'ubuntu-latest'
         run: node tools/qa.js
       - name: package sanity (npm pack, install from tarball, run)
+        if: matrix.os == 'ubuntu-latest'
         run: node tools/packcheck.js

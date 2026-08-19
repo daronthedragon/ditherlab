@@ -1,14 +1,15 @@
 /*
  * ditherlab imageio — Node-only image reading/writing, zero dependencies.
  * Built-in codecs: PNG (decode+encode), JPEG (baseline + progressive decode),
- * BMP (decode), PGM/PPM (decode+encode). Anything else (WebP, GIF, TIFF,
- * exotic JPEGs ...) transparently falls back to a local ffmpeg if present.
+ * GIF (decode, all frames), BMP (decode), PGM/PPM (decode+encode). Anything
+ * else (WebP, TIFF, video, exotic JPEGs ...) falls back to ffmpeg if present.
  */
 "use strict";
 const fs = require("fs");
 const zlib = require("zlib");
 const { spawnSync } = require("child_process");
 const { decodeJPEG } = require("./jpeg.js");
+const Gif = require("./gif.js");
 
 // ---------------------------------------------------------------- PNG
 
@@ -258,6 +259,7 @@ function ffmpegToPNG(path) {
 function decodeBuffer(buf, name) {
   if (buf.length >= 8 && buf.subarray(0, 8).equals(PNG_SIG)) return decodePNG(buf);
   if (buf[0] === 0xff && buf[1] === 0xd8) return decodeJPEG(buf);
+  if (buf.length > 6 && buf.toString("latin1", 0, 4) === "GIF8") return Gif.decode(buf).frames[0];
   const m2 = buf.toString("latin1", 0, 2);
   if (m2 === "BM") return decodeBMP(buf);
   if (["P2", "P3", "P5", "P6"].includes(m2)) return decodePNM(buf);
@@ -335,3 +337,44 @@ function ffmpegFrames(path, opts, onFrame) {
 }
 
 module.exports.ffmpegFrames = ffmpegFrames;
+
+// Frames from a file: native GIF decoding, else ffmpeg. Same onFrame contract as ffmpegFrames.
+function frames(path, opts, onFrame) {
+  opts = opts || {};
+  const head = Buffer.alloc(6);
+  try { const fd = fs.openSync(path, "r"); fs.readSync(fd, head, 0, 6, 0); fs.closeSync(fd); } catch (e) { return Promise.reject(e); }
+  if (head.toString("latin1", 0, 4) === "GIF8") {
+    const g = Gif.decode(fs.readFileSync(path));
+    const max = opts.maxFrames || Infinity;
+    let n = 0;
+    for (const f of g.frames) { if (n >= max) break; const img = opts.width && f.width > opts.width ? require("./core.js").resampleRGBA(f, opts.width, Math.round((f.height / f.width) * opts.width)) : f; img.delay = f.delay; onFrame(img, n++); }
+    return Promise.resolve(n);
+  }
+  return ffmpegFrames(path, opts, onFrame);
+}
+module.exports.frames = frames;
+
+// CP437 (classic DOS/ANSI art) → Unicode. Used when a text file is not valid UTF-8.
+const CP437_HIGH = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0";
+const CP437_LOW = "\u0000☺☻♥♦♣♠•◘○◙♂♀♪♫☼►◄↕‼¶§▬↨↑↓→←∟↔▲▼";
+function cp437ToString(buf) {
+  let out = "";
+  for (let i = 0; i < buf.length; i++) {
+    const b = buf[i];
+    if (b === 0x1a) break; // EOF / SAUCE trailer starts here
+    if (b >= 0x80) out += CP437_HIGH[b - 0x80];
+    else if (b === 0x0a || b === 0x0d || b === 0x09 || b === 0x1b) out += String.fromCharCode(b);
+    else if (b < 0x20) out += CP437_LOW[b];
+    else if (b === 0x7f) out += "⌂";
+    else out += String.fromCharCode(b);
+  }
+  return out;
+}
+// Read an art/text file: UTF-8 if valid, else CP437 (with SAUCE stripped). Returns { text, encoding }.
+function readArt(path) {
+  const buf = fs.readFileSync(path);
+  try { return { text: new TextDecoder("utf-8", { fatal: true }).decode(buf).replace(/^\ufeff/, ""), encoding: "utf-8" }; }
+  catch (e) { return { text: cp437ToString(buf), encoding: "cp437" }; }
+}
+module.exports.cp437ToString = cp437ToString;
+module.exports.readArt = readArt;

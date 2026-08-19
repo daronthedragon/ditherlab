@@ -1,6 +1,6 @@
 {
   "name": "@daronthedragon/ditherlab",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Dithering & ASCII art lab: image/video/webcam/3D → braille, ASCII, ANSI, animated GIF — and back again. Web UI + CLI + MCP server + agent skill with self-taught themes. Zero dependencies.",
   "bin": {
     "ditherlab": "./bin/ditherlab.js",

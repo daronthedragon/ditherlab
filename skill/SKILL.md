@@ -83,7 +83,8 @@ Run every time, in order. Stop at the first step that resolves the task.
    braille --fps 12 -o out.gif` (or no `-o` to play in the terminal;
    `--demo` for a test). Web UI: drop a video / webcam → **record gif**.
 7. **Identify or restyle pasted art**: `ditherlab decode art.txt -o out.png
-   --scale 4` (auto-detects ascii / braille / quadrant / sextant / ANSI),
+   --scale 4` (auto-detects ascii / braille / quadrant / sextant / ANSI;
+   classic `.ans/.nfo` CP437 files are read transparently),
    look at the PNG, then re-encode with new options. `ditherlab render
    art.txt -o art.png` makes a picture of the art itself.
 8. **Dithered image file**: `ditherlab dither in.png -p gb -o out.png`
@@ -99,7 +100,8 @@ Run every time, in order. Stop at the first step that resolves the task.
 | Destination / intent | Mode | Width |
 | :-- | :-- | :-- |
 | README / markdown | `ascii --theme readme` (braille if Unicode is fine) | ≤ 80 |
-| Terminal, MOTD | `symbols` (highest fidelity: per-cell shapes + fg/bg color), `braille` (mono detail), `symbols --mono` | 80–140 |
+| Terminal, a human looking | `ditherlab show` (real pixels via kitty/iTerm2/sixel when `ditherlab term` says so), else `symbols` | terminal width |
+| Terminal, MOTD, text required | `symbols` (highest fidelity: per-cell shapes + fg/bg color), `braille` (mono detail), `symbols --mono` | 80–140 |
 | Chat | `braille` or `quadrant` | 40–70 |
 | Plain-text only | `ascii -c classic` | ≤ 72 |
 | Sketch / line art | `shape` (stroke matching) or `edge`; `ascii --edges` | 60–100 |
@@ -173,6 +175,8 @@ $ ditherlab 3d sphere -w 46 --theme readme
   diagrams, failure table.
 - `references/themes.md` — schema, resolution order, `theme save`, config
   defaults, style-by-name workflow.
+- `references/terminal-graphics.md` — `term`/`show`: kitty, iTerm2, sixel
+  protocols, when pixels beat characters, reading CP437 ANSI art.
 - `gallery.json` (`ditherlab gallery`) — 30 exemplars with proportion/stroke
   notes: animals, objects, symbols, UI sets, shaded sphere, isometric cube.
 - `scenes`: `ditherlab draw --example …` — five worked scene files to copy.

@@ -11,6 +11,7 @@ const themes = require("../src/themes.js");
 const Gif = require("../src/gif.js");
 const scene = require("../src/scene.js");
 const tune = require("../src/tune.js");
+const term = require("../src/term.js");
 
 const HELP = `ditherlab — dithering & ASCII art, both directions
 
@@ -23,7 +24,10 @@ Usage:
                                          --example house|rocket|face|cup|planet   (ditherlab draw --help-dsl)
   ditherlab auto <image> [options]       search dither settings for the best structural match; --save-theme <name>
   ditherlab score <art.txt> <image>      how much of the image's structure the art preserves (0..1) — judge your own attempt
-  ditherlab play <video|gif> [options]   animate in the terminal, or -o out.gif / out.cast (asciinema) / out.txt (needs ffmpeg)
+  ditherlab play <video|gif> [options]   animate in the terminal, or -o out.gif / out.cast (asciinema) / out.txt (GIF native; video needs ffmpeg)
+  ditherlab show <image> [options]       the real (dithered) image inside the terminal: kitty / iTerm2 / sixel, auto-detected;
+                                         --protocol kitty|iterm|sixel|auto  -p/--alg dither it first  -w width in cells
+  ditherlab term                         what this terminal supports (truecolor, kitty, iTerm2, sixel, unicode) — asks it directly
   ditherlab dither <image> -o out.png    dithered / palette-quantized image file
   ditherlab decode [art.txt] -o out.png  art → source pixels (auto-detects; stdin if no file)
   ditherlab render [art.txt] -o out.png  art → picture of the art (glyphs rasterized; .gif for flipbooks)
@@ -357,12 +361,49 @@ async function main() {
   if (cmd === "score") {
     const artFile = opts._[0], imgFile = opts._[1];
     if (!artFile || (!imgFile && !opts.demo)) fail("score <art.txt> <image>   (or --demo for the test scene)");
-    const art = fs.readFileSync(artFile, "utf8");
+    const art = io.readArt(artFile).text;
     const img = opts.demo ? core.demoImage(320, 320) : io.loadImage(imgFile);
     const r = tune.score(art, img, { kind: opts.kind, invert: opts.invert });
     if (opts.json) { process.stdout.write(JSON.stringify({ score: +r.score.toFixed(4), luminance: +r.lum.toFixed(4), edges: +r.edge.toFixed(4), grid: r.width + "x" + r.height }) + "\n"); return; }
     process.stdout.write("score " + r.score.toFixed(3) + "  (luminance " + r.lum.toFixed(3) + ", edges " + r.edge.toFixed(3) + ", compared on a " + r.width + "×" + r.height + " grid)\n" +
       (r.score > 0.9 ? "excellent — the structure is all there" : r.score > 0.75 ? "good — recognizable; try --contrast 0.2 or a wider width for more" : r.score > 0.5 ? "weak — switch mode (braille/symbols), raise width, or run: ditherlab auto" : "poor — the art does not read as the image; re-render with ditherlab auto") + "\n");
+    return;
+  }
+
+  if (cmd === "term") {
+    const caps = await term.detect({ timeout: 300 });
+    if (opts.json) { process.stdout.write(JSON.stringify(Object.assign({}, caps, { best: term.bestProtocol(caps) })) + "\n"); return; }
+    process.stdout.write([
+      "program    " + caps.program + (caps.tmux ? " (inside tmux — graphics protocols usually need passthrough)" : ""),
+      "truecolor  " + caps.truecolor, "kitty      " + caps.kitty, "iterm      " + caps.iterm,
+      "sixel      " + (caps.sixel === "likely" ? "likely (env); terminal did not answer DA1" : caps.sixel),
+      "unicode    " + caps.unicode, "size       " + (caps.columns || "?") + "×" + (caps.rows || "?"),
+      "best       " + term.bestProtocol(caps) + "   → ditherlab show image.jpg",
+    ].join("\n") + "\n");
+    return;
+  }
+
+  if (cmd === "show" || cmd === "sixel" || cmd === "kitty" || cmd === "iterm") {
+    const img = getImage(opts, "showing");
+    let proto = cmd === "show" ? (opts.protocol || "auto") : cmd;
+    if (proto === "auto") proto = term.bestProtocol(await term.detect({ timeout: 300 }));
+    // size: cells → pixels (assume ~8×16 px cells); default: fit the terminal width
+    const cols = opts.width || Math.max(20, Math.min(160, (process.stdout.columns || 80) - 2));
+    const pxW = Math.min(img.width, cols * 8);
+    let pic = pxW < img.width ? core.resampleRGBA(img, pxW, Math.round((img.height / img.width) * pxW)) : img;
+    if (opts.rows) { const maxH = opts.rows * 16; if (pic.height > maxH) pic = core.resampleRGBA(pic, Math.round((pic.width / pic.height) * maxH), maxH); }
+    if (opts.bg) pic = core.compositeBg(pic, opts.bg);
+    const dithered = opts.palette || opts.alg || opts.colors ? core.ditherRGB(pic, { palette: opts.palette || (opts.colors ? "auto:" + Math.min(256, Number(opts.colors) || 256) : "auto:256"), alg: opts.alg || "floyd-steinberg", strength: opts.strength }) : null;
+    if (proto === "sixel") {
+      const q = dithered || core.ditherRGB(pic, { palette: "auto:256", alg: opts.alg || "floyd-steinberg", strength: opts.strength });
+      process.stdout.write(term.sixel(q) + "\n"); return;
+    }
+    if (proto === "kitty" || proto === "iterm") {
+      const png = io.encodePNG(dithered || pic);
+      process.stdout.write((proto === "kitty" ? term.kitty(png, { cols: opts.cols }) : term.iterm(png, { name: opts._[0] })) + "\n"); return;
+    }
+    // text fallback
+    emit(renderFit(img, renderOpts(opts, proto)), opts, { mode: proto });
     return;
   }
 
@@ -392,14 +433,14 @@ async function main() {
   if (cmd === "side") {
     const files = opts._.filter(Boolean);
     if (files.length < 2) fail("side <a.txt> <b.txt> [c.txt …]  (--gap n, --titles \"a|b\")");
-    const arts = files.map((f) => fs.readFileSync(f, "utf8").replace(/\r/g, "").replace(/\n+$/, "").split("\n"));
+    const arts = files.map((f) => io.readArt(f).text.replace(/\r/g, "").replace(/\n+$/, "").split("\n"));
     const gap = " ".repeat(opts.gap == null ? 3 : Number(opts.gap));
-    const widths = arts.map((a) => Math.max(...a.map((l) => [...codec.stripAnsi(l)].length)));
+    const widths = arts.map((a) => Math.max(...a.map((l) => codec.strWidth(l))));
     const rows = Math.max(...arts.map((a) => a.length));
     const titles = opts.titles ? String(opts.titles).split("|") : null;
     const lines = [];
     if (titles) lines.push(titles.map((t, i) => (t || "").slice(0, widths[i]).padEnd(widths[i])).join(gap));
-    for (let r = 0; r < rows; r++) lines.push(arts.map((a, i) => { const l = a[r] || ""; const vis = [...codec.stripAnsi(l)].length; return l + " ".repeat(Math.max(0, widths[i] - vis)); }).join(gap));
+    for (let r = 0; r < rows; r++) lines.push(arts.map((a, i) => { const l = a[r] || ""; const vis = codec.strWidth(l); return l + " ".repeat(Math.max(0, widths[i] - vis)); }).join(gap));
     emit(lines.join("\n"), opts, { files });
     return;
   }
@@ -447,7 +488,7 @@ async function main() {
     // Pull all frames first (capped), then play with proper timing.
     const frames = [];
     const cap = opts.frames || (opts.out ? 200 : 1e9);
-    await io.ffmpegFrames(file, { fps: opts.fps || 10, width: Math.max(160, (ropts.width || 80) * 4), maxFrames: cap }, (img) => frames.push(img));
+    await io.frames(file, { fps: opts.fps || 10, width: Math.max(160, (ropts.width || 80) * 4), maxFrames: cap }, (img) => frames.push(img));
     if (!frames.length) fail("no frames decoded");
     let i = 0;
     await playFrames(() => Promise.resolve(i < frames.length ? frames[i++] : opts.loop && !opts.out ? frames[(i++) % frames.length] : null), opts, mode);
@@ -485,8 +526,10 @@ async function main() {
   }
 
   if (cmd === "decode") {
-    const src = opts._[0] && opts._[0] !== "-" ? fs.readFileSync(opts._[0], "utf8") : readStdin();
+    const srcRead = opts._[0] && opts._[0] !== "-" ? io.readArt(opts._[0]) : { text: readStdin(), encoding: "stdin" };
+    const src = srcRead.text;
     const { kind, image } = codec.decode(src, { kind: opts.kind, charset: opts.charset, paper: opts.paper });
+    if (srcRead.encoding === "cp437") process.stderr.write("(read as CP437 — classic DOS/ANSI art)\n");
     const dest = opts.out || "decoded.png";
     io.saveImage(dest, upscale(image, opts.scale));
     process.stderr.write("decoded " + kind + " art → " + dest + " (" + image.width + "x" + image.height + ")\n");
@@ -494,7 +537,7 @@ async function main() {
   }
 
   if (cmd === "render") {
-    const src = opts._[0] && opts._[0] !== "-" ? fs.readFileSync(opts._[0], "utf8") : readStdin();
+    const src = opts._[0] && opts._[0] !== "-" ? io.readArt(opts._[0]).text : readStdin();
     const dest = opts.out || "art.png";
     const frames = src.split(/\n?\x0c\n?/).filter((f) => f.trim());
     if (path.extname(dest).toLowerCase() === ".gif") {
@@ -577,4 +620,6 @@ async function main() {
   fail("unknown command: " + cmd + ". See: ditherlab --help");
 }
 
+// Downstream closed the pipe (e.g. | head): exit quietly instead of a stack trace.
+process.stdout.on("error", (e) => { if (e.code === "EPIPE") process.exit(0); throw e; });
 main().catch((e) => fail(e.message));
