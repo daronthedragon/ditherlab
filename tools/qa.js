@@ -75,6 +75,8 @@ async function main() {
     let booted = false;
     for (let i = 0; i < 100 && !booted; i++) { booted = await evalJs("(function(){try{const w=document.getElementById('f').contentWindow;return !!(w&&w.__ditherlab&&w.document.getElementById('art').textContent.length>100);}catch(e){return false;}})()"); if (!booted) await sleep(200); }
     if (!booted) throw new Error("app did not boot in the iframe");
+    // let the themes.json fetch settle so preset chips are deterministic
+    await evalJs("document.getElementById('f').contentWindow.__ditherlab.themesReady()");
     const report = await evalJs("(function(){runQA();return document.getElementById('report').textContent;})()");
     const r = JSON.parse(report);
     const bad = [];

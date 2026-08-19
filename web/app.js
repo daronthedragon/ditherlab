@@ -846,14 +846,15 @@
     if (e.key === "d") $("useDemo").click();
   });
   if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  let themesReady = Promise.resolve(false);
   if (location.protocol !== "file:") {
-    fetch("../skill/themes.json").then((r) => r.json()).then((j) => {
-      themesData = j.themes || []; buildPresetChips(); if (activeTab === "themes") renderThemes();
-    }).catch(() => {});
+    themesReady = fetch("../skill/themes.json").then((r) => r.json()).then((j) => {
+      themesData = j.themes || []; buildPresetChips(); if (activeTab === "themes") renderThemes(); return true;
+    }).catch(() => false);
   }
 
   // ------------------------------------------------ go
-  window.__ditherlab = { render, renderImage, renderBanner, doDecode, renderCompare, render3d, renderThemes, renderScene, fontAtlas, state: S, applyPreset, artOpts, cliCommand, core, codec, scene: Scene, tune: Tune, setImage };
+  window.__ditherlab = { render, renderImage, renderBanner, doDecode, renderCompare, render3d, renderThemes, renderScene, fontAtlas, state: S, applyPreset, artOpts, cliCommand, core, codec, scene: Scene, tune: Tune, setImage, themesReady: () => themesReady };
   decodeState();
   syncAll();
   $("art").style.fontSize = $("zoom").value + "px";

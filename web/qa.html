@@ -38,7 +38,7 @@ function runQA() { try {
     $("themeBtn").click(); out.themeAfterToggle = d.documentElement.dataset.theme; $("themeBtn").click();
     $("fitBtn").click(); out.zoomAfterFit = $("zoom").value;
     out.svgExport = L.codec.toSvg(art()).length > 500; out.htmlExport = L.codec.toHtml(art()).startsWith("<pre");
-    set("mode", "ascii"); set("customCharset", " .*#"); out.customCharsetOnly = /^[ .*#\n]+$/.test(art()); set("customCharset", "");
+    set("mode", "ascii"); set("edges", false); set("customCharset", " .*#"); out.customCharsetOnly = /^[ .*#\n]+$/.test(art()); set("customCharset", "");
     set("palette", "auto"); set("mode", "ansi"); out.autoPaletteSwatches = $("swatches").children.length; out.cliWithAuto = L.cliCommand();
     set("palette", ""); set("mode", "braille");
     out.stateKeys = Object.keys(L.state).length;
