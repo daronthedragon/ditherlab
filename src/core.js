@@ -625,6 +625,102 @@ const DitherCore = (() => {
     return { data: out, width: w, height: h, indices, palette: pal };
   }
 
+  // ---------------------------------------------------------------- image ops
+
+  // Composite alpha over a solid color (logos on transparent backgrounds).
+  function compositeBg(img, color) {
+    const bg = resolvePalette([color])[0];
+    const out = new Uint8ClampedArray(img.data.length);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const a = img.data[i + 3] / 255;
+      out[i] = img.data[i] * a + bg[0] * (1 - a); out[i + 1] = img.data[i + 1] * a + bg[1] * (1 - a); out[i + 2] = img.data[i + 2] * a + bg[2] * (1 - a); out[i + 3] = 255;
+    }
+    return { data: out, width: img.width, height: img.height };
+  }
+
+  // Crop away uniform borders (color within `tol` of the corner pixel, or transparent).
+  function trimBorders(img, tol) {
+    tol = tol == null ? 12 : tol;
+    const { width: w, height: h, data } = img;
+    const ref = [data[0], data[1], data[2], data[3]];
+    const same = (x, y) => { const p = (y * w + x) * 4; if (data[p + 3] < 8 && ref[3] < 8) return true; return Math.abs(data[p] - ref[0]) <= tol && Math.abs(data[p + 1] - ref[1]) <= tol && Math.abs(data[p + 2] - ref[2]) <= tol && Math.abs(data[p + 3] - ref[3]) <= tol; };
+    let x0 = 0, x1 = w - 1, y0 = 0, y1 = h - 1;
+    // Entirely uniform image: nothing to trim (never collapse content to 1x1).
+    let anyDiff = false;
+    for (let i = 0; i < w * h && !anyDiff; i++) if (!same(i % w, (i / w) | 0)) anyDiff = true;
+    if (!anyDiff) return img;
+    const rowUniform = (y) => { for (let x = 0; x < w; x++) if (!same(x, y)) return false; return true; };
+    const colUniform = (x) => { for (let y = y0; y <= y1; y++) if (!same(x, y)) return false; return true; };
+    while (y0 < y1 && rowUniform(y0)) y0++;
+    while (y1 > y0 && rowUniform(y1)) y1--;
+    while (x0 < x1 && colUniform(x0)) x0++;
+    while (x1 > x0 && colUniform(x1)) x1--;
+    if (x0 === 0 && y0 === 0 && x1 === w - 1 && y1 === h - 1) return img;
+    return cropImage(img, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+  }
+
+  function cropImage(img, x, y, w, h) {
+    x = Math.max(0, x | 0); y = Math.max(0, y | 0);
+    w = Math.max(1, Math.min(img.width - x, w | 0)); h = Math.max(1, Math.min(img.height - y, h | 0));
+    const out = new Uint8ClampedArray(w * h * 4);
+    for (let r = 0; r < h; r++) out.set(img.data.subarray(((y + r) * img.width + x) * 4, ((y + r) * img.width + x + w) * 4), r * w * 4);
+    return { data: out, width: w, height: h };
+  }
+
+  // Rotate by 90/180/270 degrees clockwise, optionally mirror horizontally.
+  function orient(img, degrees, flip) {
+    let { width: w, height: h, data } = img;
+    const turns = (((Math.round((degrees || 0) / 90) % 4) + 4) % 4);
+    for (let t = 0; t < turns; t++) {
+      const out = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = (y * w + x) * 4, d = (x * h + (h - 1 - y)) * 4; out[d] = data[s]; out[d + 1] = data[s + 1]; out[d + 2] = data[s + 2]; out[d + 3] = data[s + 3]; }
+      data = out; const tmp = w; w = h; h = tmp;
+    }
+    if (flip) {
+      const out = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = (y * w + x) * 4, d = (y * w + (w - 1 - x)) * 4; out[d] = data[s]; out[d + 1] = data[s + 1]; out[d + 2] = data[s + 2]; out[d + 3] = data[s + 3]; }
+      data = out;
+    }
+    return { data, width: w, height: h };
+  }
+
+  // Facts about an image an agent can reason from before rendering.
+  function inspect(img) {
+    const g = toGray(img), n = g.data.length;
+    const hist = new Uint32Array(16);
+    let sum = 0, sumSq = 0, transparent = 0, colorful = 0;
+    for (let i = 0; i < n; i++) {
+      const v = g.data[i]; sum += v; sumSq += v * v; hist[Math.min(15, (v * 16) | 0)]++;
+      const p = i * 4; if (img.data[p + 3] < 128) transparent++;
+      const mx = Math.max(img.data[p], img.data[p + 1], img.data[p + 2]), mn = Math.min(img.data[p], img.data[p + 1], img.data[p + 2]);
+      if (mx - mn > 40) colorful++;
+    }
+    const mean = sum / n, std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
+    let lo = 0, hi = 15; while (lo < 15 && hist[lo] < n * 0.01) lo++; while (hi > 0 && hist[hi] < n * 0.01) hi--;
+    // edge density: mean Sobel magnitude on a downsampled copy
+    const s = resampleGray(g, Math.min(160, g.width), Math.max(1, Math.round((g.height / g.width) * Math.min(160, g.width))));
+    let edge = 0; const at = (x, y) => s.data[Math.max(0, Math.min(s.height - 1, y)) * s.width + Math.max(0, Math.min(s.width - 1, x))];
+    for (let y = 0; y < s.height; y++) for (let x = 0; x < s.width; x++) edge += Math.abs(at(x + 1, y) - at(x - 1, y)) + Math.abs(at(x, y + 1) - at(x, y - 1));
+    edge /= s.width * s.height * 2;
+    const palette = quantizePalette(img, 6);
+    const aspect = img.width / img.height;
+    const suggest = [];
+    if (colorful / n > 0.15) suggest.push("symbols (color) or ansi"); else suggest.push("braille (mono detail)");
+    if (hi - lo <= 6) suggest.push("--levels (compressed tones)");
+    if (std < 0.12) suggest.push("--contrast 0.2");
+    if (edge > 0.12) suggest.push("shape (busy edges) or --sharpen 0.6");
+    if (transparent / n > 0.05) suggest.push("--bg #hex (has transparency)");
+    return {
+      width: img.width, height: img.height, aspect: +aspect.toFixed(3), megapixels: +((img.width * img.height) / 1e6).toFixed(2),
+      luminance: { mean: +mean.toFixed(3), std: +std.toFixed(3), p1: +(lo / 16).toFixed(2), p99: +((hi + 1) / 16).toFixed(2) },
+      histogram16: Array.from(hist).map((c) => +(c / n).toFixed(3)),
+      colorfulness: +(colorful / n).toFixed(3), transparency: +(transparent / n).toFixed(3), edgeDensity: +edge.toFixed(3),
+      dominant: palette.map((c) => "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("")),
+      suggest,
+      widthFor: { rows24: Math.max(8, Math.round((24 / 0.5) * aspect)), rows40: Math.max(8, Math.round((40 / 0.5) * aspect)), cols80rows: Math.round((80 / aspect) * 0.5) },
+    };
+  }
+
   // ---------------------------------------------------------------- test card
 
   // Procedural demo scene (lit sphere on a gradient, checker corner) so the
@@ -804,7 +900,7 @@ const DitherCore = (() => {
 
   return {
     toGray, adjustGray, resampleGray, resampleRGBA,
-    SHAPES, render3d, primitiveSdf, smin,
+    SHAPES, render3d, primitiveSdf, smin, compositeBg, trimBorders, cropImage, orient, inspect,
     gaussianPlane, blurGray, sharpenGray, blurRGBA, autoLevels, localContrast,
     ditherGray, ditherRGB, bayerMatrix, clusteredDot, blueNoiseMatrix, hilbertD2XY, mulberry32,
     KERNELS, ALGORITHMS, PALETTES, resolvePalette, parseColor, quantizePalette,

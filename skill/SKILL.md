@@ -49,8 +49,11 @@ Run every time, in order. Stop at the first step that resolves the task.
    every command below. No match → compose settings from the references,
    render, and after the user approves, `ditherlab theme save <name> …`
    with a `--use-when` naming their phrase (references/themes.md).
-2. **Art from an image** (photo, screenshot, logo): pick mode from the table
-   and run — or let the tool pick: `ditherlab auto photo.jpg --mode braille
+2. **Art from an image** (photo, screenshot, logo): `ditherlab inspect
+   photo.jpg` first when unsure — it reports tones, colorfulness,
+   transparency, edge density, and the width that fits 24/40 rows, with
+   suggested flags. Then pick mode from the table and run — or let the tool
+   pick: `ditherlab auto photo.jpg --mode braille
    -w 70` searches ~100 settings, scores each by how much structure survives,
    and prints the best art plus its command. Paste output verbatim. Add
    `--save-theme <name> --use-when "…"` when the result is worth keeping.
@@ -106,7 +109,10 @@ Run every time, in order. Stop at the first step that resolves the task.
 | Subject from description | `draw` (2D scene) or `3d --scene/--text` → any mode | 50–90 |
 | Tiny icon / mascot | `gallery <name>` exemplar, adapted | ≤ 12 |
 
-Height budget: `--rows N` shrinks the width until the art fits N lines —
+Logos and icons: `--trim` drops uniform padding, `--bg #fff` composites
+transparency over the page color before rendering. Older terminals and CI
+logs: `--colors 256` or `--colors 16` re-quantizes truecolor escapes. Height
+budget: `--rows N` shrinks the width until the art fits N lines —
 use it whenever the destination has a known height (a 24-row terminal, a
 chat bubble, a README section). Tune, in order: `--levels` for hazy or murky
 photos (auto-levels), `--clahe 0.4` for detail hidden in shadows/skies,

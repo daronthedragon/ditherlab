@@ -1,6 +1,6 @@
 {
   "name": "@daronthedragon/ditherlab",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Dithering & ASCII art lab: image/video/webcam/3D → braille, ASCII, ANSI, animated GIF — and back again. Web UI + CLI + MCP server + agent skill with self-taught themes. Zero dependencies.",
   "bin": {
     "ditherlab": "./bin/ditherlab.js",
@@ -12,11 +12,15 @@
     "skill",
     "web",
     "index.html",
-    "LICENSES"
+    "LICENSES",
+    "!web/qa.html"
   ],
   "scripts": {
     "test": "node --test",
-    "serve": "node bin/serve.js"
+    "qa": "node tools/qa.js",
+    "packcheck": "node tools/packcheck.js",
+    "serve": "node bin/serve.js",
+    "prepublishOnly": "node --test && node tools/packcheck.js"
   },
   "keywords": [
     "dithering",

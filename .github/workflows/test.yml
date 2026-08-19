@@ -7,5 +7,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - run: node --test
+      - name: browser QA (headless Chrome over DevTools protocol)
+        run: node tools/qa.js
+      - name: package sanity (npm pack, install from tarball, run)
+        run: node tools/packcheck.js

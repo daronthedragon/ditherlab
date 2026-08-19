@@ -76,6 +76,10 @@ Options:
       --atlas <file>  use a glyph atlas for shape/render (default ~/.ditherlab/font.json if present)
       --font <f>      bitmap (5x7, default for text) | mono (shipped 8x16, lowercase) — text/render/shape/play
       --rows <n>      cap the height: width is reduced until the art fits in n rows
+      --colors <n>    16 | 256 | true — downgrade truecolor escapes for older terminals / CI logs
+      --bg <hex>      composite transparent pixels over a color   --trim  crop uniform borders
+      --rotate <deg>  90 | 180 | 270 (clockwise)   --flip  mirror horizontally
+  ditherlab inspect <image>              facts for deciding: tones, colorfulness, edges, transparency, suggested mode/width
       --levels        auto-levels (stretch 1st..99th percentile) before dithering
       --clahe <0..1>  local contrast (CLAHE-lite) amount
       --fps <n>       play: frames per second (default 10)   --frames <n>  cap   --loop  repeat
@@ -98,8 +102,8 @@ function fail(msg) {
 function parseArgs(argv) {
   const opts = { _: [] };
   const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help" };
-  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels"]);
-  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels"]);
+  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip"]);
+  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate"]);
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
     if (a === "--") { opts._.push(...argv.slice(i + 1)); break; }
@@ -160,11 +164,18 @@ function renderFit(img, ropts) {
 }
 
 function getImage(opts, what) {
-  if (opts.demo) return core.demoImage(320, 320);
-  const file = opts._[0];
-  if (!file) fail("need an image file for " + what + " (or --demo). See: ditherlab --help");
-  if (!fs.existsSync(file)) fail("no such file: " + file);
-  return io.loadImage(file);
+  let img;
+  if (opts.demo) img = core.demoImage(320, 320);
+  else {
+    const file = opts._[0];
+    if (!file) fail("need an image file for " + what + " (or --demo). See: ditherlab --help");
+    if (!fs.existsSync(file)) fail("no such file: " + file);
+    img = io.loadImage(file);
+  }
+  if (opts.bg) img = core.compositeBg(img, opts.bg);
+  if (opts.trim) img = core.trimBorders(img);
+  if (opts.rotate || opts.flip) img = core.orient(img, opts.rotate || 0, !!opts.flip);
+  return img;
 }
 
 function decorate(text, opts) {
@@ -175,6 +186,7 @@ function decorate(text, opts) {
 // Text output: stdout, or a file whose extension picks the container.
 function emit(text, opts, meta) {
   text = decorate(text, opts);
+  if (opts.colors && opts.colors !== "true") text = codec.limitColors(text, opts.colors);
   if (opts.json) {
     const lines = text.split("\n");
     process.stdout.write(JSON.stringify(Object.assign({
@@ -351,6 +363,21 @@ async function main() {
     if (opts.json) { process.stdout.write(JSON.stringify({ score: +r.score.toFixed(4), luminance: +r.lum.toFixed(4), edges: +r.edge.toFixed(4), grid: r.width + "x" + r.height }) + "\n"); return; }
     process.stdout.write("score " + r.score.toFixed(3) + "  (luminance " + r.lum.toFixed(3) + ", edges " + r.edge.toFixed(3) + ", compared on a " + r.width + "×" + r.height + " grid)\n" +
       (r.score > 0.9 ? "excellent — the structure is all there" : r.score > 0.75 ? "good — recognizable; try --contrast 0.2 or a wider width for more" : r.score > 0.5 ? "weak — switch mode (braille/symbols), raise width, or run: ditherlab auto" : "poor — the art does not read as the image; re-render with ditherlab auto") + "\n");
+    return;
+  }
+
+  if (cmd === "inspect") {
+    const img = getImage(opts, "inspection");
+    const info = core.inspect(img);
+    if (opts.json) { process.stdout.write(JSON.stringify(info) + "\n"); return; }
+    process.stdout.write([
+      info.width + "×" + info.height + " (" + info.megapixels + " MP, aspect " + info.aspect + ")",
+      "luminance mean " + info.luminance.mean + " std " + info.luminance.std + " · tones " + info.luminance.p1 + ".." + info.luminance.p99,
+      "colorfulness " + info.colorfulness + " · transparency " + info.transparency + " · edge density " + info.edgeDensity,
+      "dominant " + info.dominant.join(" "),
+      "widths: 24 rows → -w " + info.widthFor.rows24 + " · 40 rows → -w " + info.widthFor.rows40 + " · 80 cols → " + info.widthFor.cols80rows + " rows",
+      "suggest: " + info.suggest.join("; "),
+    ].join("\n") + "\n");
     return;
   }
 

@@ -686,6 +686,34 @@ const ArtCodec = (() => {
   const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const hex = (c) => "#" + c.map((v) => (v < 16 ? "0" : "") + v.toString(16)).join("");
 
+  // Re-quantize truecolor SGR escapes to xterm-256 or the 16 ANSI colors —
+  // for terminals and log viewers without 24-bit color.
+  function limitColors(text, mode) {
+    if (mode !== 16 && mode !== 256 && mode !== "16" && mode !== "256") return text;
+    const m = Number(mode);
+    const cube = (v) => { if (v < 48) return 0; if (v < 115) return 1; return Math.min(5, ((v - 35) / 40) | 0); };
+    const to256 = (r, g, b) => {
+      // gray ramp if nearly neutral, else 6x6x6 cube
+      if (Math.abs(r - g) < 12 && Math.abs(g - b) < 12) { const v = (r + g + b) / 3; if (v < 4) return 16; if (v > 247) return 231; return 232 + Math.min(23, Math.round((v - 8) / 10)); }
+      return 16 + 36 * cube(r) + 6 * cube(g) + cube(b);
+    };
+    const BASE16 = [[0, 0, 0], [205, 0, 0], [0, 205, 0], [205, 205, 0], [0, 0, 238], [205, 0, 205], [0, 205, 205], [229, 229, 229], [127, 127, 127], [255, 0, 0], [0, 255, 0], [255, 255, 0], [92, 92, 255], [255, 0, 255], [0, 255, 255], [255, 255, 255]];
+    const to16 = (r, g, b) => { let bi = 0, bd = Infinity; for (let i = 0; i < 16; i++) { const c = BASE16[i], d = (r - c[0]) ** 2 + (g - c[1]) ** 2 + (b - c[2]) ** 2; if (d < bd) { bd = d; bi = i; } } return bi; };
+    return String(text).replace(/\x1b\[([0-9;]*)m/g, (all, ps) => {
+      const parts = ps.split(";").map(Number), out = [];
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        if ((p === 38 || p === 48) && parts[i + 1] === 2) {
+          const r = parts[i + 2] | 0, g = parts[i + 3] | 0, b = parts[i + 4] | 0;
+          if (m === 256) out.push(p + ";5;" + to256(r, g, b));
+          else { const k = to16(r, g, b); out.push(String((p === 38 ? (k < 8 ? 30 : 90 - 8) : (k < 8 ? 40 : 100 - 8)) + k)); }
+          i += 4;
+        } else out.push(String(p));
+      }
+      return "\x1b[" + out.join(";") + "m";
+    });
+  }
+
   // Text (plain or ANSI) → self-contained HTML <pre>.
   function toHtml(text, opts) {
     opts = opts || {};
@@ -859,6 +887,7 @@ const ArtCodec = (() => {
   function padLines(text) {
     const lines = String(text).replace(/\r/g, "").split("\n");
     while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
+    if (!lines.length) lines.push(" "); // empty input decodes to one blank cell, never a 0-size image
     const arr = lines.map((l) => [...l]);
     const w = Math.max.apply(null, arr.map((l) => l.length).concat([1]));
     return { lines: arr.map((l) => l.concat(new Array(w - l.length).fill(" "))), width: w };
@@ -974,6 +1003,7 @@ const ArtCodec = (() => {
   function decodeAnsi(text) {
     const rawLines = String(text).replace(/\r/g, "").split("\n");
     while (rawLines.length && stripAnsi(rawLines[rawLines.length - 1]).trim() === "") rawLines.pop();
+    if (!rawLines.length) rawLines.push(" ");
     const width = Math.max.apply(null, rawLines.map((l) => [...stripAnsi(l)].length).concat([1]));
     const plain = stripAnsi(text);
     if (/[^ \u2580\u2584\u2588\n]/.test(plain)) return decodeAnsiSymbols(rawLines, width);
@@ -1080,7 +1110,7 @@ const ArtCodec = (() => {
     renderAscii, renderShape, renderBraille, renderHalfMono, renderQuadrant, renderSextant,
     renderAnsi, renderSymbols, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, glyphTable, atlasTable, toneRGB, fontAtlasFor, FONT16,
     textBitmap, renderBanner, render,
-    stripAnsi, parseAnsiLine, toHtml, toSvg, xterm256,
+    stripAnsi, parseAnsiLine, toHtml, toSvg, xterm256, limitColors,
     detectKind, decodeBraille, decodeQuadrant, decodeSextant, decodeRamp, decodeAnsi, decode,
   };
 })();

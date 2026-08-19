@@ -40,6 +40,9 @@ const RENDER_PROPS = {
   localContrast: { type: "number", description: "Local contrast (CLAHE-lite) 0..1." },
   rows: { type: "integer", description: "Cap the height in rows; width is reduced to fit." },
   font: { type: "string", enum: ["bitmap", "mono"], description: "Glyph source for banners/rasterizing/shape: bitmap 5x7 (default for banners) or mono 8x16 (real lowercase letters)." },
+  colors: { type: "string", enum: ["true", "256", "16"], description: "Color depth of ANSI output; 256 or 16 for terminals/log viewers without truecolor." },
+  bg: { type: "string", description: "Composite transparent pixels over this #hex before rendering." },
+  trim: { type: "boolean", description: "Crop uniform borders first." },
   title: { type: "string", description: "Title in the frame's top border." },
 };
 
@@ -130,6 +133,11 @@ const TOOLS = [
     inputSchema: { type: "object", required: ["art"], properties: { art: { type: "string" }, image_path: { type: "string" }, demo: { type: "boolean" }, kind: { type: "string" } } },
   },
   {
+    name: "inspect_image",
+    description: "Measure an image before rendering: size, aspect, luminance stats, colorfulness, transparency, edge density, dominant colors, suggested mode/flags, and the width that fits 24/40 rows. Cheap; call it first when unsure how to render.",
+    inputSchema: { type: "object", properties: { image_path: { type: "string" }, demo: { type: "boolean" } } },
+  },
+  {
     name: "gallery",
     description: "Hand-authored exemplar art (cat, dog, house, rocket, heart, frames, arrows, dividers, shaded sphere, isometric cube, …) with notes on proportion and stroke. Look at these before drawing something small by hand.",
     inputSchema: { type: "object", properties: { name: { type: "string", description: "Piece name or a tag (animal, object, symbol, ui, 3d, tiny, small). Omit to list." } } },
@@ -165,13 +173,17 @@ const text = (s) => ({ type: "text", text: s });
 const imageContent = (img) => ({ type: "image", data: io.encodePNG(img).toString("base64"), mimeType: "image/png" });
 
 function loadInput(a) {
-  if (a.demo || !a.image_path) return core.demoImage(320, 320);
-  if (!fs.existsSync(a.image_path)) throw new Error("no such file: " + a.image_path);
-  return io.loadImage(a.image_path);
+  let img;
+  if (a.demo || !a.image_path) img = core.demoImage(320, 320);
+  else { if (!fs.existsSync(a.image_path)) throw new Error("no such file: " + a.image_path); img = io.loadImage(a.image_path); }
+  if (a.bg) img = core.compositeBg(img, a.bg);
+  if (a.trim) img = core.trimBorders(img);
+  return img;
 }
 
 function finish(art, a) {
   if (a.frame) art = codec.frame(art, { style: a.frame, title: a.title });
+  if (a.colors && a.colors !== "true") art = codec.limitColors(art, a.colors);
   return art;
 }
 
@@ -252,6 +264,9 @@ function call(name, a) {
       const img = loadInput(a);
       const r = tune.score(a.art, img, { kind: a.kind });
       return [text("score " + r.score.toFixed(3) + " (luminance " + r.lum.toFixed(3) + ", edges " + r.edge.toFixed(3) + ", grid " + r.width + "×" + r.height + ")")];
+    }
+    case "inspect_image": {
+      return [text(JSON.stringify(core.inspect(loadInput(a)), null, 1))];
     }
     case "gallery": {
       const gal = JSON.parse(fs.readFileSync(GALLERY, "utf8")).pieces;
