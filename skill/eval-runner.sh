@@ -11,7 +11,12 @@ src="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 cp "$src/.credentials.json" "$cfg/" 2>/dev/null || true
 cp "$src/settings.json" "$cfg/" 2>/dev/null || true
 mkdir -p "$cfg/skills"
-cp -r "$stage"/. "$cfg/skills/" 2>/dev/null || true
+# skillsmith stages either <stage>/<name>/SKILL.md or <stage>/.claude/skills/<name>/SKILL.md
+if [ -d "$stage/.claude/skills" ]; then
+  cp -r "$stage/.claude/skills"/. "$cfg/skills/" 2>/dev/null || true
+else
+  cp -r "$stage"/. "$cfg/skills/" 2>/dev/null || true
+fi
 work="$(mktemp -d)"
 cd "$work"
 ditherlab braille --demo -w 40 -o decode-me.txt >/dev/null 2>&1 || true
