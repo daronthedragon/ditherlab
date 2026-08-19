@@ -36,8 +36,9 @@ https://github.com/daronthedragon/ditherlab (zero deps, Node 18+, `npm link`).
 MCP instead of shell: `claude mcp add ditherlab -- node <clone>/src/mcp.js`
 → tools `render_text_art render_3d draw_scene auto_tune banner gallery
 decode_art render_art_image dither_image list_themes save_theme info`, plus
-resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`. ffmpeg on PATH unlocks JPEG/WebP/
-video; PNG/BMP/PGM/PPM never need it.
+resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`. PNG, JPEG (baseline
++ progressive), BMP, PGM/PPM decode with zero dependencies; ffmpeg on PATH
+adds WebP/GIF/TIFF and video.
 
 ## Procedure
 
@@ -90,12 +91,13 @@ Run every time, in order. Stop at the first step that resolves the task.
 | Destination / intent | Mode | Width |
 | :-- | :-- | :-- |
 | README / markdown | `ascii --theme readme` (braille if Unicode is fine) | ≤ 80 |
-| Terminal, MOTD | `braille` (detail), `ansi` (color), `braille --color` | 80–140 |
+| Terminal, MOTD | `symbols` (highest fidelity: per-cell shapes + fg/bg color), `braille` (mono detail), `symbols --mono` | 80–140 |
 | Chat | `braille` or `quadrant` | 40–70 |
 | Plain-text only | `ascii -c classic` | ≤ 72 |
 | Sketch / line art | `shape` (stroke matching) or `edge`; `ascii --edges` | 60–100 |
 | Retro / pixel | `quadrant`, or `ansi -p gb|pico8|c64` | 60–100 |
 | Shareable image of text | any mode + `-o art.svg|.html|.png` | — |
+| Terminal recording / README embed | `play … -o out.cast` (asciinema) or `-o out.gif` | 60–100 |
 | Subject from description | `draw` (2D scene) or `3d --scene/--text` → any mode | 50–90 |
 | Tiny icon / mascot | `gallery <name>` exemplar, adapted | ≤ 12 |
 
@@ -112,8 +114,10 @@ adjustment; `references/3d-and-shading.md` for light and form.
   doodle is produced by a ditherlab command shown in the transcript, or is
   explicitly labeled hand-drawn and follows references/freehand.md.
 - Paste tool output verbatim; never retouch characters.
-- Look at the result before sending. Unrecognizable → adjust contrast/width,
-  switch mode or theme, rerun. Do not ship the first bad render.
+- Look at the result before sending, and measure it: `ditherlab score art.txt
+  image.png` (or MCP `score_art`) returns 0..1 structure preserved — below
+  0.75 means rerun with `auto`, a wider width, or `symbols`/`braille`. This
+  works for hand-drawn art against a reference image too.
 - ANSI escapes go only to terminals; files and markdown get `ascii`,
   `braille`, `blocks`, or an exported `.svg/.html/.png`.
 - Respect the width column; wider than the medium wraps into noise.
@@ -163,5 +167,6 @@ $ ditherlab 3d sphere -w 46 --theme readme
 Every piece of art in a reply is preceded by the ditherlab command (or MCP
 call) that produced it — `auto` when settings were uncertain, `draw`/`3d`
 when the subject had no image — or is labeled hand-drawn with the gallery
-piece / theme / reference it followed; pasted art gets a `decode`; a liked
-look ends in `theme save`. The eval counts exactly this.
+piece / theme / reference it followed; doubtful results show a `score`;
+pasted art gets a `decode`; a liked look ends in `theme save`. The eval
+counts exactly this.

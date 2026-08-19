@@ -2,11 +2,11 @@
 
 # ditherlab
 
-**Dithering & ASCII art, both directions: image, video, webcam, 2D scene description, or 3D scene → braille / ASCII / ANSI / animated GIF, and art → image again. Auto-tuned settings, exact-font glyph matching. Local web UI, CLI, MCP server, and an agent skill with themes, exemplars, and references. Zero dependencies.**
+**Dithering & ASCII art, both directions: image, video, webcam, 2D scene description, or 3D scene → braille / ASCII / symbol-matched ANSI / animated GIF / asciinema, and art → image again. Built-in JPEG + PNG decoding, auto-tuned settings, exact-font glyph matching, a self-scoring loop. Local web UI, CLI, MCP server, and an agent skill with themes, exemplars, and references. Zero dependencies — really: photos need no ffmpeg.**
 
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blueviolet)](package.json)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/tests-40%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-48%20passing-brightgreen)](#development)
 [![Live](https://img.shields.io/badge/web%20UI-live-7ee0b4)](https://daronthedragon.github.io/ditherlab/web/)
 [![MCP](https://img.shields.io/badge/MCP-server-8a7bff)](#agents-cli-mcp-skill-themes)
 [![License](https://img.shields.io/badge/license-MIT-black)](LICENSE)
@@ -129,7 +129,7 @@ Drag, paste (Ctrl+V), drop a video, or point a webcam at it; pick a theme chip o
 node ditherlab/bin/ditherlab.js braille photo.jpg -w 70
 ```
 
-PNG, BMP, PGM/PPM decode with zero dependencies; JPEG/WebP/GIF/anything-else work automatically if `ffmpeg` is on PATH.
+PNG, **JPEG (baseline + progressive, EXIF-rotated)**, BMP, PGM/PPM decode with zero dependencies — the JPEG decoder is ~350 lines and measures 60+ dB PSNR against ffmpeg on 4:4:4 files. WebP/GIF/TIFF/video use `ffmpeg` if it is on PATH.
 
 ## Commands
 
@@ -143,12 +143,14 @@ PNG, BMP, PGM/PPM decode with zero dependencies; JPEG/WebP/GIF/anything-else wor
 | `ditherlab quadrant <img>` | `▘▝▖▗▚▞` quadrant blocks, 2×2 pixels per character |
 | `ditherlab sextant <img>` | 2×3 sextant blocks (Unicode 13, needs a modern font) |
 | `ditherlab ansi <img>` | truecolor ANSI half-blocks for terminals (`-p gb` to quantize) |
+| `ditherlab symbols <img>` | **per-cell symbol matching**: every 4×8 cell tries ~300 glyphs (blocks, eighths, quadrants, triangles, diamonds, braille…) with its optimal fg+bg pair — the chafa approach; `--symbols blocks,ascii,lines,all`, `--mono` |
 | `ditherlab 3d [shape]` | ray-marched sphere / torus / box / cylinder / capsule / octahedron → any mode; `--rx --ry --rz --zoom`, `--spin`; `--text "GO"` extrudes letters, `--extrude logo.png` a bitmap, `--scene "sphere s=1.1; box op=subtract"` composes with CSG |
 | `ditherlab draw <scene.txt>` | **2D scene DSL** (`rect circle ellipse line poly text`, fills/strokes/shading, units 0–100) → any mode; `--example house\|rocket\|face\|cup\|planet` |
 | `ditherlab auto <img>` | **auto-tune**: search ~100 settings, score each by how much source structure survives the round trip, print the best art + its command; `--save-theme` |
+| `ditherlab score <art> <img>` | 0..1 structural score of any art against an image — judge an attempt (yours or the tool's) before shipping it |
 | `ditherlab gallery [name\|tag]` | 30 hand-authored exemplars with proportion/stroke notes (cat, rocket, house, heart, frames, shaded sphere, isometric cube…) |
 | `ditherlab font <atlas.json>` | install a glyph atlas exported from the web UI — `shape` and `render` then match that exact font |
-| `ditherlab play <video\|gif>` | animate in the terminal, or `-o out.gif` / `out.txt` (ffmpeg); `--demo` animates the test scene |
+| `ditherlab play <video\|gif>` | animate in the terminal, or `-o out.gif` / `out.cast` (asciinema v2) / `out.txt` (ffmpeg); `--demo` animates the test scene |
 | `ditherlab color <img>` | ramp characters with a truecolor foreground per cell |
 | `ditherlab edge <img>` | Sobel edge sketch with `-\|/\` strokes |
 | `ditherlab dither <img> -o out.png` | dithered image file (`-p bw gray4 gray16 gb cga amber green` or `"#hex,#hex"`) |
@@ -176,6 +178,15 @@ Common flags: `-w` width in chars, `-a` algorithm, `--theme <name>`, `--strength
 </p>
 
 <sub>`ditherlab ansi photo.jpg -w 64 -p gb` — truecolor `▀` half-blocks (two pixels per character), here quantized to the Game Boy palette. The image is a real captured run, rendered to SVG with [runshot](https://github.com/daronthedragon/runshot). Raw escapes: [examples/sphere.ans](examples/sphere.ans).</sub>
+
+## Symbols mode: the chafa approach
+
+<p align="center">
+  <img src="assets/symbols-demo.svg" width="563"
+       alt="Terminal window showing a Windows Spotlight wallpaper rendered by ditherlab symbols mode: per-cell blocks, triangles and braille with individual foreground and background colors">
+</p>
+
+<sub>`ditherlab symbols photo.jpg -w 72` — each character cell is compared against ~300 symbol masks at 4×8 subpixels; for every candidate the optimal foreground/background pair is the mean color under/outside the mask, and the cell keeps the least-squares winner (a small penalty keeps busy braille out of flat areas). Diagonal edges become triangles, gradients become eighth-blocks, fine texture becomes braille. Real captured run, rendered with runshot; in a terminal the glyphs sit flush.</sub>
 
 ## Shape mode: strokes that follow the image
 
@@ -308,7 +319,7 @@ Round-tripping is tested: encode → decode → encode reproduces the identical 
 Three ways in, one core:
 
 - **CLI** — everything above; `--json` returns `{text, cols, rows, mode, command}`.
-- **MCP server** — `claude mcp add ditherlab -- node /path/to/ditherlab/src/mcp.js` (or any MCP client). 12 tools: `render_text_art`, `render_3d` (primitives, CSG scenes, extruded text), `draw_scene`, `auto_tune`, `banner`, `gallery`, `decode_art` (returns the image inline), `render_art_image`, `dither_image`, `list_themes`, `save_theme`, `info` — and resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`, `ditherlab://skill`. Zero-dependency JSON-RPC over stdio.
+- **MCP server** — `claude mcp add ditherlab -- node /path/to/ditherlab/src/mcp.js` (or any MCP client). 13 tools: `render_text_art`, `render_3d` (primitives, CSG scenes, extruded text), `draw_scene`, `auto_tune`, `score_art`, `banner`, `gallery`, `decode_art` (returns the image inline), `render_art_image`, `dither_image`, `list_themes`, `save_theme`, `info` — and resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`, `ditherlab://skill`. Zero-dependency JSON-RPC over stdio.
 - **Skill** — `skill/SKILL.md` + `skill/references/` teach an agent *when* to use the tool, *how* to pick mode/width per medium, how to compute 3D and geometry into pixels before encoding, and how to hand-draw with measured technique when a diagram is the right answer:
   - `references/ascii-fundamentals.md` — the 1:2 cell, measured glyph densities, stroke vocabulary, Unicode families, medium limits
   - `references/3d-and-shading.md` — `ditherlab 3d`, the ten-line PGM compute-first method, isometric/perspective, shading order, materials
@@ -338,11 +349,13 @@ The skill ships with an eval (`skill/eval.json`, runnable with [skillsmith](http
 npm test
 ```
 
-40 tests, `node:test`, no dev dependencies either: dither math (kernel energy
+48 tests, `node:test`, no dev dependencies either: dither math (kernel energy
 conservation, Bayer and blue-noise matrix properties, Hilbert coverage,
 palette purity, auto-palette bounds), exact braille / quadrant / sextant and
 PNG round-trips, ANSI encode/decode fidelity, HTML/SVG export, GIF LZW verified
-against a reference decoder, 3D renderer geometry and CSG, scene DSL parsing
+against a reference decoder, the JPEG decoder against ffmpeg (PSNR on 4:4:4,
+4:2:0, grayscale, restart-interval files) and EXIF transforms, the symbol
+library and matcher, 3D renderer geometry and CSG, scene DSL parsing
 and placement, distance fields, tuner ordering, glyph atlases, gallery
 integrity, shape-mode behaviour, theme resolution, the MCP handler and
 resources, hand-built BMP fixtures, CLI end-to-end.
@@ -351,9 +364,10 @@ JSON report. CI runs the suite on every push; Pages deploys the UI.
 
 Layout: `src/core.js` (tone pipeline, 18 dither algorithms, palettes, filters,
 SDF 3D renderer), `src/artcodec.js` (encoders, decoders, shape matcher,
-rasterizer, exporters), `src/gif.js` (GIF89a encoder), `src/scene.js` (2D DSL
-+ 3D scene parser + distance fields), `src/tune.js` (auto-tune scoring and
-search) are pure and shared verbatim by the browser and Node. `src/imageio.js` is Node-only file I/O (PNG
+rasterizer, exporters), `src/gif.js` (GIF89a encoder), `src/symbols.js` (symbol
+library + matcher), `src/scene.js` (2D DSL + 3D scene parser + distance
+fields), `src/tune.js` (auto-tune scoring and search) are pure and shared
+verbatim by the browser and Node; `src/jpeg.js` is the JPEG decoder. `src/imageio.js` is Node-only file I/O (PNG
 codec from the spec, BMP, PNM, ffmpeg fallback + frame streaming),
 `src/themes.js` the theme store, `src/mcp.js` the MCP server. `bin/ditherlab.js`
 is the CLI, `web/` the UI (with a render worker and a PWA shell). No build

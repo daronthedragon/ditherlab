@@ -22,7 +22,8 @@ Usage:
   ditherlab draw <scene.txt|-> [options] 2D scene DSL (rect circle ellipse line poly text) → any mode
                                          --example house|rocket|face|cup|planet   (ditherlab draw --help-dsl)
   ditherlab auto <image> [options]       search dither settings for the best structural match; --save-theme <name>
-  ditherlab play <video|gif> [options]   animate in the terminal, or -o out.gif / out.txt (needs ffmpeg)
+  ditherlab score <art.txt> <image>      how much of the image's structure the art preserves (0..1) — judge your own attempt
+  ditherlab play <video|gif> [options]   animate in the terminal, or -o out.gif / out.cast (asciinema) / out.txt (needs ffmpeg)
   ditherlab dither <image> -o out.png    dithered / palette-quantized image file
   ditherlab decode [art.txt] -o out.png  art → source pixels (auto-detects; stdin if no file)
   ditherlab render [art.txt] -o out.png  art → picture of the art (glyphs rasterized; .gif for flipbooks)
@@ -48,6 +49,8 @@ Options:
                       auto:N (median cut + k-means from the image), or "#000,#fff,..."
       --levels <n>    gray levels for dither command
       --color         truecolor foreground per cell for braille / half / quadrant / sextant
+      --symbols <s>   symbols mode: sets blocks,geometric,braille (default) + lines,sextant,ascii or "all"
+      --mono          symbols mode without color (text only)
       --edges         overlay - / | \\ edge strokes on ascii / color modes
       --frame <style> box around the art: single double round heavy ascii   --title <text>
       --paper         light-background convention (dense chars = dark pixels)
@@ -88,7 +91,7 @@ function fail(msg) {
 function parseArgs(argv) {
   const opts = { _: [] };
   const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help" };
-  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl"]);
+  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows"]);
   const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "levels", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget"]);
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
@@ -110,7 +113,7 @@ function readStdin() {
   try { return fs.readFileSync(0, "utf8"); } catch (e) { fail("no input file given and nothing on stdin"); }
 }
 
-const RENDER_KEYS = ["width", "alg", "charset", "strength", "paper", "invert", "edges", "space", "color",
+const RENDER_KEYS = ["width", "alg", "charset", "strength", "paper", "invert", "edges", "space", "color", "mono", "symbols",
   "brightness", "contrast", "gamma", "sharpen", "blur", "threshold", "seed", "aspect", "palette", "mode"];
 
 // explicit flags < theme < config defaults, resolved by themes.resolveOptions
@@ -189,6 +192,7 @@ async function playFrames(nextFrame, opts, mode) {
     if (!img) break;
     const art = decorate(codec.render(img, ropts), opts);
     if (ext === ".gif") gifFrames.push(codec.rasterize(art, { scale: opts.scale || 2, paper: opts.paper }));
+    else if (ext === ".cast") textFrames.push(art);
     else if (ext) textFrames.push(ext === ".txt" ? codec.stripAnsi(art) : art);
     else {
       if (first) { process.stdout.write("\x1b[?25l\x1b[2J"); first = false; }
@@ -205,6 +209,16 @@ async function playFrames(nextFrame, opts, mode) {
     const gif = Gif.fromImages(gifFrames, { delay, loop: 0 });
     fs.writeFileSync(out, gif);
     process.stderr.write("wrote " + out + " (" + gifFrames.length + " frames, " + gifFrames[0].width + "x" + gifFrames[0].height + ", " + (gif.length / 1024).toFixed(0) + " KB)\n");
+  } else if (ext === ".cast") {
+    // asciinema v2: header line, then [time, "o", data] events; home the cursor per frame.
+    const first = codec.stripAnsi(textFrames[0] || "").split("\n");
+    const header = { version: 2, width: Math.max(...first.map((l) => [...l].length)), height: first.length, timestamp: Math.floor(Date.now() / 1000), title: "ditherlab " + mode, env: { TERM: "xterm-256color", SHELL: "/bin/sh" } };
+    const lines = [JSON.stringify(header)];
+    lines.push(JSON.stringify([0, "o", "\u001b[?25l\u001b[2J"]));
+    textFrames.forEach((f, i) => lines.push(JSON.stringify([+(i / fps).toFixed(3), "o", "\u001b[H" + f.replace(/\n/g, "\r\n") + "\r\n"])));
+    lines.push(JSON.stringify([+(textFrames.length / fps).toFixed(3), "o", "\u001b[?25h"]));
+    fs.writeFileSync(out, lines.join("\n") + "\n", "utf8");
+    process.stderr.write("wrote " + out + " (asciinema v2, " + textFrames.length + " frames @ " + fps + " fps)\n");
   } else {
     fs.writeFileSync(out, textFrames.join("\n\x0c\n") + "\n", "utf8");
     process.stderr.write("wrote " + out + " (" + textFrames.length + " frames, form-feed separated)\n");
@@ -296,6 +310,18 @@ async function main() {
     process.stderr.write("tried " + r.tried + " · best " + r.best.score.toFixed(3) + " (lum " + r.best.lum.toFixed(2) + ", edge " + r.best.edge.toFixed(2) + ")\n" + r.top.map((c, i) => "  " + (i + 1) + ". " + c.score.toFixed(3) + "  " + describe(c)).join("\n") + "\n");
     // Re-render at full size with the winning settings.
     emit(codec.render(img, Object.assign({}, r.best.opts, { width: ropts.width || 80 })), opts, { mode, score: r.best.score });
+    return;
+  }
+
+  if (cmd === "score") {
+    const artFile = opts._[0], imgFile = opts._[1];
+    if (!artFile || (!imgFile && !opts.demo)) fail("score <art.txt> <image>   (or --demo for the test scene)");
+    const art = fs.readFileSync(artFile, "utf8");
+    const img = opts.demo ? core.demoImage(320, 320) : io.loadImage(imgFile);
+    const r = tune.score(art, img, { kind: opts.kind, invert: opts.invert });
+    if (opts.json) { process.stdout.write(JSON.stringify({ score: +r.score.toFixed(4), luminance: +r.lum.toFixed(4), edges: +r.edge.toFixed(4), grid: r.width + "x" + r.height }) + "\n"); return; }
+    process.stdout.write("score " + r.score.toFixed(3) + "  (luminance " + r.lum.toFixed(3) + ", edges " + r.edge.toFixed(3) + ", compared on a " + r.width + "×" + r.height + " grid)\n" +
+      (r.score > 0.9 ? "excellent — the structure is all there" : r.score > 0.75 ? "good — recognizable; try --contrast 0.2 or a wider width for more" : r.score > 0.5 ? "weak — switch mode (braille/symbols), raise width, or run: ditherlab auto" : "poor — the art does not read as the image; re-render with ditherlab auto") + "\n");
     return;
   }
 

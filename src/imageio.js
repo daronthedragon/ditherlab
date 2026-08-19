@@ -1,13 +1,14 @@
 /*
  * ditherlab imageio — Node-only image reading/writing, zero dependencies.
- * Built-in codecs: PNG (decode+encode), BMP (decode), PGM/PPM (decode+encode).
- * Anything else (JPEG, WebP, GIF, ...) transparently falls back to a local
- * ffmpeg if one is on PATH.
+ * Built-in codecs: PNG (decode+encode), JPEG (baseline + progressive decode),
+ * BMP (decode), PGM/PPM (decode+encode). Anything else (WebP, GIF, TIFF,
+ * exotic JPEGs ...) transparently falls back to a local ffmpeg if present.
  */
 "use strict";
 const fs = require("fs");
 const zlib = require("zlib");
 const { spawnSync } = require("child_process");
+const { decodeJPEG } = require("./jpeg.js");
 
 // ---------------------------------------------------------------- PNG
 
@@ -256,6 +257,7 @@ function ffmpegToPNG(path) {
 
 function decodeBuffer(buf, name) {
   if (buf.length >= 8 && buf.subarray(0, 8).equals(PNG_SIG)) return decodePNG(buf);
+  if (buf[0] === 0xff && buf[1] === 0xd8) return decodeJPEG(buf);
   const m2 = buf.toString("latin1", 0, 2);
   if (m2 === "BM") return decodeBMP(buf);
   if (["P2", "P3", "P5", "P6"].includes(m2)) return decodePNM(buf);
@@ -269,8 +271,8 @@ function loadImage(path) {
   } catch (e) {
     if (hasFfmpeg()) return ffmpegToPNG(path); // JPEG/WebP/GIF/interlaced/...
     throw new Error(
-      e.message + "\nBuilt-in decoders handle PNG, BMP, PGM/PPM. " +
-      "Install ffmpeg (or convert the file) for JPEG/WebP/GIF/etc."
+      e.message + "\nBuilt-in decoders handle PNG, JPEG, BMP, PGM/PPM. " +
+      "Install ffmpeg (or convert the file) for WebP/GIF/TIFF/etc."
     );
   }
 }

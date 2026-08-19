@@ -105,6 +105,10 @@ dark; keep hatch angle consistent across the drawing.
 - **Sextants** U+1FB00–1FB3B — 2×3 per cell; Unicode 13, needs a modern
   font (Cascadia, Iosevka, DejaVu, Noto).
 - **Shades** `░▒▓` — 25/50/75% tone.
+- **Geometric symbols** `◢ ◣ ◤ ◥ ▲ ▼ ◀ ▶ ◆ ●` and eighth blocks `▁▂▃▅▆▇ ▏▎▍▋▊▉` —
+  `symbols` mode picks per cell from all of these (plus braille) with an
+  optimal foreground/background pair; that is the highest-fidelity terminal
+  output this tool makes. `--symbols` chooses the families; `--mono` drops color.
 - **Box drawing** `─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼` (single) `═ ║ ╔ ╗ ╚ ╝` (double)
   `╭ ╮ ╰ ╯` (round) `━ ┃ ┏ ┓ ┗ ┛` (heavy) — frames, tables, diagrams.
 

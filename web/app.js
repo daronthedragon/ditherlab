@@ -8,7 +8,7 @@
   const DEFAULTS = {
     mode: "braille", width: 100, aspect: 0.5, alg: "floyd-steinberg", strength: 1, threshold: 0.5,
     serpentine: true, charset: "classic", customCharset: "", palette: "", autoN: 8, customPalette: "",
-    edges: false, color: false, space: false, frame: "", exactFont: false,
+    edges: false, color: false, space: false, frame: "", exactFont: false, symbolSets: "blocks,geometric,braille", mono: false,
     brightness: 0, contrast: 0, gamma: 1, sharpen: 0, blur: 0, invert: false, paper: false,
   };
   const S = Object.assign({}, DEFAULTS);     // settings
@@ -67,7 +67,7 @@
     strength: ["strength", "num100"], threshold: ["threshold", "num100"], serpentine: ["serpentine", "bool"],
     charset: ["charset", "value"], customCharset: ["customCharset", "value"], palette: ["palette", "value"],
     autoN: ["autoN", "num"], customPalette: ["customPalette", "value"],
-    edges: ["edges", "bool"], color: ["color", "bool"], space: ["space", "bool"], frame: ["frame", "value"], exactFont: ["exactFont", "bool"],
+    edges: ["edges", "bool"], color: ["color", "bool"], space: ["space", "bool"], frame: ["frame", "value"], exactFont: ["exactFont", "bool"], symbolSets: ["symbolSets", "value"], mono: ["mono", "bool"],
     brightness: ["brightness", "num100"], contrast: ["contrast", "num100"], gamma: ["gamma", "num100"],
     sharpen: ["sharpen", "num100"], blur: ["blur", "num10"], invert: ["invert", "bool"], paper: ["paper", "bool"],
   };
@@ -114,7 +114,7 @@
   function reflectUI() {
     const m = S.mode;
     const usesCharset = m === "ascii" || m === "blocks" || m === "color" || m === "shape";
-    const usesPalette = m === "ansi" || m === "color" || S.color || activeTab === "image";
+    const usesPalette = m === "ansi" || m === "color" || (m === "symbols" && !S.mono) || S.color || activeTab === "image";
     const usesDither = m !== "edge";
     $("charsetRow").style.display = usesCharset ? "" : "none";
     $("paletteRow").style.display = usesPalette ? "" : "none";
@@ -122,6 +122,7 @@
     $("customPalette").style.display = S.palette === "custom" ? "" : "none";
     $("edges").parentElement.style.display = m === "ascii" || m === "color" || m === "blocks" ? "" : "none";
     $("exactFont").parentElement.style.display = m === "shape" ? "" : "none";
+    $("symbolsRow").style.display = m === "symbols" ? "" : "none";
     $("color").parentElement.style.display = ["braille", "half", "quadrant", "sextant"].includes(m) ? "" : "none";
     $("space").parentElement.style.display = m === "braille" ? "" : "none";
     $("strength").parentElement.style.display = usesDither ? "" : "none";
@@ -162,6 +163,7 @@
       brightness: S.brightness, contrast: S.contrast, gamma: S.gamma, sharpen: S.sharpen, blur: S.blur,
       invert: S.invert, paper: S.paper,
       atlas: S.mode === "shape" && S.exactFont ? fontAtlas() : undefined,
+      symbols: S.mode === "symbols" ? S.symbolSets : undefined, mono: S.mode === "symbols" ? S.mono : undefined,
     };
   }
   // Glyph atlas rendered from the actual display font (exact shape matching + export).
@@ -236,7 +238,7 @@
     lastArt = text;
     const pre = $("art"), m = S.mode;
     pre.classList.toggle("paper", S.paper);
-    pre.classList.toggle("blocky", m === "ansi" || m === "half" || m === "quadrant" || m === "sextant");
+    pre.classList.toggle("blocky", m === "ansi" || m === "half" || m === "quadrant" || m === "sextant" || m === "symbols");
     if (/\x1b\[/.test(text)) pre.innerHTML = ansiToHtml(text); else pre.textContent = text;
     const lines = text.split("\n");
     const cols = [...codec.stripAnsi(lines[0] || "")].length;
@@ -636,6 +638,8 @@
     if (o.palette && (o.mode === "ansi" || o.mode === "color" || o.color)) parts.push("-p", JSON.stringify(o.palette));
     if (o.edges) parts.push("--edges");
     if (o.color) parts.push("--color");
+    if (o.mode === "symbols" && S.symbolSets !== "blocks,geometric,braille") parts.push("--symbols", S.symbolSets);
+    if (o.mode === "symbols" && S.mono) parts.push("--mono");
     if (o.space) parts.push("--space");
     if (S.frame) parts.push("--frame", S.frame);
     if (o.aspect !== 0.5) parts.push("--aspect", o.aspect);
@@ -652,7 +656,7 @@
   }
   $("copyArt").addEventListener("click", () => copyText(codec.stripAnsi(lastArt), $("copyArt")));
   $("autoBtn").addEventListener("click", async () => {
-    const mode = S.mode === "ansi" || S.mode === "color" ? "braille" : S.mode;
+    const mode = S.mode === "ansi" || S.mode === "color" || S.mode === "symbols" ? "braille" : S.mode;
     $("autoBtn").classList.add("busy"); $("autoBtn").textContent = "tuning…";
     const base = {}; for (const k of ["charset", "palette", "paper", "invert", "aspect", "color", "edges", "space"]) { const o = artOpts(); if (o[k] !== undefined) base[k] = o[k]; }
     const run = () => {

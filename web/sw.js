@@ -1,7 +1,7 @@
 /* ditherlab service worker — cache the app shell so it works offline once served. */
-const CACHE = "ditherlab-v4";
+const CACHE = "ditherlab-v5";
 const SHELL = ["./", "./index.html", "./style.css", "./app.js", "./worker.js", "./manifest.webmanifest",
-  "./icon-192.png", "./icon-512.png", "../src/core.js", "../src/font5x7.js", "../src/artcodec.js", "../src/gif.js", "../src/scene.js", "../src/tune.js", "../skill/themes.json"];
+  "./icon-192.png", "./icon-512.png", "../src/core.js", "../src/font5x7.js", "../src/artcodec.js", "../src/gif.js", "../src/symbols.js", "../src/scene.js", "../src/tune.js", "../skill/themes.json"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", (e) => {

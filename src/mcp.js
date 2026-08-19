@@ -32,6 +32,8 @@ const RENDER_PROPS = {
   sharpen: { type: "number" }, blur: { type: "number" },
   edges: { type: "boolean", description: "Overlay edge strokes on ramp modes." },
   color: { type: "boolean", description: "Truecolor per cell for braille/half/quadrant/sextant." },
+  symbols: { type: "string", description: "symbols mode: which sets to match against — blocks,geometric,braille (default), plus lines, sextant, ascii, or 'all'." },
+  mono: { type: "boolean", description: "symbols mode without color (text only)." },
   invert: { type: "boolean" }, paper: { type: "boolean", description: "Light-background convention." },
   frame: { type: "string", enum: Object.keys(codec.FRAMES), description: "Box-drawing frame around the art." },
   title: { type: "string", description: "Title in the frame's top border." },
@@ -117,6 +119,11 @@ const TOOLS = [
         paper: { type: "boolean" }, invert: { type: "boolean" }, charset: { type: "string" }, palette: { type: "string" },
       },
     },
+  },
+  {
+    name: "score_art",
+    description: "Judge text art against the image it is supposed to depict: 0..1 structural score (luminance + edge correlation after decoding/rasterizing the art). Use it to check your own attempt — including hand-drawn art against a reference image — before showing it.",
+    inputSchema: { type: "object", required: ["art"], properties: { art: { type: "string" }, image_path: { type: "string" }, demo: { type: "boolean" }, kind: { type: "string" } } },
   },
   {
     name: "gallery",
@@ -232,6 +239,11 @@ function call(name, a) {
       const art = codec.render(img, Object.assign({}, o, { width: a.width || 80 }));
       return [text("best score " + r.best.score.toFixed(3) + " of " + r.tried + " tried — ditherlab " + mode + " <image> " + flags + (a.save_theme ? " (saved as theme '" + a.save_theme + "')" : "") + "\n\n" + art)];
     }
+    case "score_art": {
+      const img = loadInput(a);
+      const r = tune.score(a.art, img, { kind: a.kind });
+      return [text("score " + r.score.toFixed(3) + " (luminance " + r.lum.toFixed(3) + ", edges " + r.edge.toFixed(3) + ", grid " + r.width + "×" + r.height + ")")];
+    }
     case "gallery": {
       const gal = JSON.parse(fs.readFileSync(GALLERY, "utf8")).pieces;
       if (!a.name) return [text(Object.keys(gal).map((k) => k.padEnd(16) + (gal[k].tags || []).join(",").padEnd(22) + (gal[k].notes || "")).join("\n"))];
@@ -278,7 +290,7 @@ function handle(req) {
       protocolVersion: (params && params.protocolVersion) || "2024-11-05",
       capabilities: { tools: {}, resources: {} },
       serverInfo: { name: "ditherlab", version: VERSION },
-      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; draw_scene to build a subject from geometry; render_3d (primitives, CSG scenes, extruded text) for 3D; banner for text; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
+      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; score_art to check an attempt; draw_scene to build a subject from geometry; use mode 'symbols' for the highest-fidelity terminal output; render_3d (primitives, CSG scenes, extruded text) for 3D; banner for text; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
     });
   }
   if (method === "notifications/initialized" || (method && method.startsWith("notifications/"))) return;

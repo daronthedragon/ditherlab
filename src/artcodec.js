@@ -11,6 +11,7 @@ const ArtCodec = (() => {
   const isNode = typeof module !== "undefined" && module.exports;
   const core = isNode ? require("./core.js") : DitherCore;
   const FONT = isNode ? require("./font5x7.js") : Font5x7;
+  const SYM = isNode ? require("./symbols.js") : DitherSymbols;
 
   // Charsets run least-ink → most-ink. Dark terminal background assumed:
   // bright pixels get dense characters. `paper: true` flips for light bg.
@@ -280,6 +281,90 @@ const ArtCodec = (() => {
         const fg = "38;2;" + c[0] + ";" + c[1] + ";" + c[2];
         if (fg !== cur) { line += "\x1b[" + fg + "m"; cur = fg; }
         line += ramp[Math.round(d.data[y * sw + x] * (ramp.length - 1))];
+      }
+      lines.push(line + "\x1b[0m");
+    }
+    return lines.join("\n");
+  }
+
+  // Symbol matching (chafa-style): every cell is compared against a symbol
+  // library at 4×8 subpixels; for color output each candidate gets its optimal
+  // foreground/background (means under/outside the mask) and the cell keeps
+  // the one with the least squared error. Mono output thresholds instead.
+  function renderSymbols(img, opts) {
+    opts = opts || {};
+    const CW = 4, CH = 8, N = CW * CH;
+    const { sw, sh } = gridFor(img, opts.width || 80, CW, CH, opts.aspect, opts.exact);
+    const lib = SYM.library(SYM.parseSets(opts.symbols), CW, CH, opts.atlas);
+    const mono = !!opts.mono;
+    const cols = sw / CW, rows = sh / CH;
+    const lines = [];
+    const pal = opts.palette ? core.resolvePalette(opts.palette, img) : null;
+    const nearestPal = (c) => {
+      let best = pal[0], bd = Infinity;
+      for (const q of pal) { const d = (c[0] - q[0]) ** 2 + (c[1] - q[1]) ** 2 + (c[2] - q[2]) ** 2; if (d < bd) { bd = d; best = q; } }
+      return best;
+    };
+    if (mono) {
+      const g = prepGray(img, opts, sw, sh);
+      // Blend in a dithered target so smooth tone survives (same trick as shape mode).
+      const mix = opts.strength == null ? 0.6 : Math.max(0, Math.min(1, opts.strength));
+      if (mix > 0) {
+        const d = core.ditherGray(g, ditherOpts(Object.assign({}, opts, { alg: opts.alg || "floyd-steinberg" }), 2));
+        for (let i = 0; i < g.data.length; i++) g.data[i] = g.data[i] * (1 - mix) + d.data[i] * mix;
+      }
+      const cell = new Float32Array(N);
+      for (let cy = 0; cy < rows; cy++) {
+        let line = "";
+        for (let cx = 0; cx < cols; cx++) {
+          let sumSq = 0;
+          for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) { const v = g.data[(cy * CH + y) * sw + cx * CW + x]; cell[y * CW + x] = v; sumSq += v * v; }
+          let best = " ", bestScore = sumSq;
+          for (const sym of lib) {
+            let dot = 0;
+            for (let i = 0; i < sym.on.length; i++) dot += cell[sym.on[i]];
+            const score = sumSq - 2 * dot + sym.ink;
+            if (score < bestScore) { bestScore = score; best = sym.ch; }
+          }
+          line += best;
+        }
+        lines.push(line);
+      }
+      return lines.join("\n");
+    }
+    // color: RGB cells
+    const rgb = core.resampleRGBA(img, sw, sh);
+    // penalty scale: a fraction of a cell's total squared magnitude at mid-gray
+    const busyPenalty = (opts.busyPenalty == null ? 0.035 : opts.busyPenalty) * N * 3 * 128 * 128;
+    for (const sym of lib) if (sym.busy === undefined) sym.busy = sym.ch.codePointAt(0) >= 0x2800 && sym.ch.codePointAt(0) <= 0x28ff || sym.ch === "░" || sym.ch === "▒" || sym.ch === "▓";
+    const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N);
+    for (let cy = 0; cy < rows; cy++) {
+      let line = "", curFg = "", curBg = "";
+      for (let cx = 0; cx < cols; cx++) {
+        let sr = 0, sg = 0, sb = 0;
+        for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
+          const p = ((cy * CH + y) * sw + cx * CW + x) * 4, a = rgb.data[p + 3] / 255, i = y * CW + x;
+          R[i] = rgb.data[p] * a; G[i] = rgb.data[p + 1] * a; B[i] = rgb.data[p + 2] * a;
+          sr += R[i]; sg += G[i]; sb += B[i];
+        }
+        let best = null, bestGain = -1, bestFg = null, bestBg = null;
+        for (const sym of lib) {
+          const n1 = sym.ink, n0 = N - n1;
+          let r1 = 0, g1 = 0, b1 = 0;
+          for (let i = 0; i < sym.on.length; i++) { const k = sym.on[i]; r1 += R[k]; g1 += G[k]; b1 += B[k]; }
+          const r0 = sr - r1, g0 = sg - g1, b0 = sb - b1;
+          let gain = (n1 ? (r1 * r1 + g1 * g1 + b1 * b1) / n1 : 0) + (n0 ? (r0 * r0 + g0 * g0 + b0 * b0) / n0 : 0);
+          // Busy glyphs (braille, dotted) must beat a block by a margin, or flat
+          // areas fill with noise that fonts then render as speckle.
+          if (sym.busy) gain -= busyPenalty;
+          if (gain > bestGain) { bestGain = gain; best = sym; bestFg = n1 ? [r1 / n1, g1 / n1, b1 / n1] : [0, 0, 0]; bestBg = n0 ? [r0 / n0, g0 / n0, b0 / n0] : [0, 0, 0]; }
+        }
+        let fg = bestFg.map(Math.round), bg = bestBg.map(Math.round);
+        if (pal) { fg = nearestPal(fg); bg = nearestPal(bg); }
+        const fgs = "38;2;" + fg[0] + ";" + fg[1] + ";" + fg[2], bgs = "48;2;" + bg[0] + ";" + bg[1] + ";" + bg[2];
+        if (fgs !== curFg) { line += "\x1b[" + fgs + "m"; curFg = fgs; }
+        if (bgs !== curBg) { line += "\x1b[" + bgs + "m"; curBg = bgs; }
+        line += best.ch;
       }
       lines.push(line + "\x1b[0m");
     }
@@ -680,6 +765,8 @@ const ArtCodec = (() => {
         }
         return;
       }
+      const sm = SYM.maskFor(ch, CW, CH);
+      if (sm) { mask.set(sm); return; }
       if (ch !== " " && (ch in DENSITY ? DENSITY[ch] : 0.5) >= 0.5) fillRect(1, 1, 5, 11);
     };
     lines.forEach((line, row) => {
@@ -845,6 +932,8 @@ const ArtCodec = (() => {
     const rawLines = String(text).replace(/\r/g, "").split("\n");
     while (rawLines.length && stripAnsi(rawLines[rawLines.length - 1]).trim() === "") rawLines.pop();
     const width = Math.max.apply(null, rawLines.map((l) => [...stripAnsi(l)].length).concat([1]));
+    const plain = stripAnsi(text);
+    if (/[^ \u2580\u2584\u2588\n]/.test(plain)) return decodeAnsiSymbols(rawLines, width);
     const h = rawLines.length * 2;
     const data = new Uint8ClampedArray(width * h * 4);
     const put = (x, y, rgb) => {
@@ -873,6 +962,30 @@ const ArtCodec = (() => {
     return { data, width, height: h };
   }
 
+  // ANSI art with arbitrary symbols: paint each cell's fg/bg through the
+  // symbol mask at 4×8 subpixels (falls back to density for unknown glyphs).
+  function decodeAnsiSymbols(rawLines, width) {
+    const CW = 4, CH = 8, W = width * CW, H = rawLines.length * CH;
+    const data = new Uint8ClampedArray(W * H * 4);
+    rawLines.forEach((line, row) => {
+      let x = 0;
+      for (const run of parseAnsiLine(line)) {
+        const fg = run.fg || [255, 255, 255], bg = run.bg || [0, 0, 0];
+        for (const ch of run.text) {
+          let m = SYM.maskFor(ch, CW, CH);
+          if (!m) { const d = ch in DENSITY ? DENSITY[ch] : 0.5; m = new Uint8Array(CW * CH); for (let i = 0; i < m.length; i++) m[i] = (i * 7) % 32 < d * 32 ? 1 : 0; }
+          for (let y = 0; y < CH; y++) for (let xx = 0; xx < CW; xx++) {
+            const c = m[y * CW + xx] ? fg : bg, o = ((row * CH + y) * W + x * CW + xx) * 4;
+            data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
+          }
+          x++;
+        }
+      }
+      for (; x < width; x++) for (let y = 0; y < CH; y++) for (let xx = 0; xx < CW; xx++) { const o = ((row * CH + y) * W + x * CW + xx) * 4; data[o + 3] = 255; }
+    });
+    return { data, width: W, height: H };
+  }
+
   // One-stop decode: returns { kind, image (RGBA) }.
   function decode(text, opts) {
     opts = opts || {};
@@ -887,7 +1000,7 @@ const ArtCodec = (() => {
   }
 
   // Mode dispatcher shared by CLI and web UI.
-  const MODES = ["ascii", "shape", "braille", "blocks", "half", "quadrant", "sextant", "ansi", "color", "edge"];
+  const MODES = ["ascii", "shape", "braille", "blocks", "half", "quadrant", "sextant", "ansi", "symbols", "color", "edge"];
   const MODE_INFO = {
     ascii: "character ramp, 1 cell per char",
     shape: "glyph shape matching — strokes follow the image's edges",
@@ -897,6 +1010,7 @@ const ArtCodec = (() => {
     quadrant: "▘▝▖▗ quadrant blocks, 2×2 per char",
     sextant: "2×3 sextant blocks (needs a modern font)",
     ansi: "truecolor ▀ half-blocks for terminals",
+    symbols: "per-cell symbol matching (blocks, shapes, braille) with fg+bg color — highest terminal fidelity; --mono for text-only",
     color: "ramp characters with truecolor foreground",
     edge: "Sobel edge sketch with - / | \\ strokes",
   };
@@ -911,6 +1025,7 @@ const ArtCodec = (() => {
     if (mode === "quadrant") return renderQuadrant(img, opts);
     if (mode === "sextant") return renderSextant(img, opts);
     if (mode === "ansi") return renderAnsi(img, opts);
+    if (mode === "symbols") return renderSymbols(img, opts);
     if (mode === "color") return renderColorAscii(img, opts);
     if (mode === "edge") return renderEdge(img, opts);
     throw new Error("unknown mode: " + mode + " (have: " + MODES.join(", ") + ")");
@@ -920,7 +1035,7 @@ const ArtCodec = (() => {
     CHARSETS, MODES, MODE_INFO, BANNER_STYLES, QUADRANTS,
     resolveCharset, gridFor, imageFromGray, edgeStrokes,
     renderAscii, renderShape, renderBraille, renderHalfMono, renderQuadrant, renderSextant,
-    renderAnsi, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, glyphTable, atlasTable,
+    renderAnsi, renderSymbols, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, glyphTable, atlasTable,
     textBitmap, renderBanner, render,
     stripAnsi, parseAnsiLine, toHtml, toSvg, xterm256,
     detectKind, decodeBraille, decodeQuadrant, decodeSextant, decodeRamp, decodeAnsi, decode,

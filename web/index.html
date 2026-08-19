@@ -92,6 +92,20 @@
       <input type="text" id="customPalette" placeholder="custom: #1a1a2e,#e94560,#f5f5f5" spellcheck="false" autocomplete="off">
       <div id="swatches" class="swatches" aria-hidden="true"></div>
     </div>
+    <div id="symbolsRow">
+      <label>symbol sets
+        <select id="symbolSets">
+          <option value="blocks,geometric,braille">blocks + shapes + braille (default)</option>
+          <option value="blocks">blocks only</option>
+          <option value="blocks,geometric">blocks + shapes</option>
+          <option value="braille">braille only</option>
+          <option value="blocks,geometric,braille,lines">+ line glyphs</option>
+          <option value="blocks,geometric,braille,ascii">+ ascii glyphs</option>
+          <option value="all">everything</option>
+        </select>
+      </label>
+      <div class="checks"><label><input type="checkbox" id="mono"> mono (no color)</label></div>
+    </div>
     <div class="checks">
       <label title="shape mode: match against this browser's font glyphs instead of the bundled 5×7 font"><input type="checkbox" id="exactFont"> exact font</label>
       <label><input type="checkbox" id="edges"> edge overlay</label>
@@ -303,6 +317,7 @@
 
 <script src="../src/core.js"></script>
 <script src="../src/font5x7.js"></script>
+<script src="../src/symbols.js"></script>
 <script src="../src/artcodec.js"></script>
 <script src="../src/gif.js"></script>
 <script src="../src/scene.js"></script>

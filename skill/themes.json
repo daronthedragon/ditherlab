@@ -6,7 +6,13 @@
       "name": "readme",
       "description": "Safe for any README or markdown code block: plain ASCII ramp, 72 cols, works in every font.",
       "use_when": "README, docs, commit messages, plain-text email, anywhere a proportional font or old terminal might show it",
-      "settings": { "mode": "ascii", "width": 72, "alg": "atkinson", "charset": "classic", "contrast": 0.1 },
+      "settings": {
+        "mode": "ascii",
+        "width": 72,
+        "alg": "atkinson",
+        "charset": "classic",
+        "contrast": 0.1
+      },
       "freehand": {
         "ramp": " .:-=+*#%@",
         "strokes": "- | / \\ _ ( ) < > ^ v ' ` , .",
@@ -23,7 +29,13 @@
       "name": "terminal",
       "description": "Maximum detail for a modern terminal: braille dots at 100 cols with a little sharpening.",
       "use_when": "MOTD, CLI splash screens, chat in a monospace client, anywhere Unicode is guaranteed",
-      "settings": { "mode": "braille", "width": 100, "alg": "floyd-steinberg", "contrast": 0.15, "sharpen": 0.6 },
+      "settings": {
+        "mode": "braille",
+        "width": 100,
+        "alg": "floyd-steinberg",
+        "contrast": 0.15,
+        "sharpen": 0.6
+      },
       "freehand": {
         "ramp": "⠀⠁⠃⠇⡇⣇⣧⣷⣿",
         "strokes": "braille dots compose shapes; for hand drawing prefer box-drawing ─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼ and blocks ▀ ▄ █ ▌ ▐",
@@ -36,10 +48,36 @@
       "example_command": "ditherlab braille photo.png --theme terminal"
     },
     {
+      "name": "terminal-hd",
+      "description": "Highest-fidelity terminal picture: every cell matched against blocks, triangles, and braille with its own foreground + background color.",
+      "use_when": "truecolor terminal output where the image should look like the image — photos, screenshots, album art, anything with color edges",
+      "settings": {
+        "mode": "symbols",
+        "width": 100,
+        "symbols": "blocks,geometric,braille"
+      },
+      "freehand": {
+        "ramp": " ░▒▓█",
+        "strokes": "block elements ▀ ▄ ▌ ▐ ▘ ▝ ▖ ▗, triangles ◢ ◣ ◤ ◥ for diagonal edges, braille for fine texture",
+        "rules": [
+          "two colors per cell: choose the split that separates the cell's light and dark halves, then fill",
+          "diagonal edges get triangles, not stair-stepped blocks",
+          "flat regions get plain blocks — busy glyphs only where detail exists"
+        ]
+      },
+      "example_command": "ditherlab symbols photo.jpg --theme terminal-hd"
+    },
+    {
       "name": "sketch",
       "description": "Pen-and-ink line art: glyph-shape matching so strokes follow edges, light tone underneath.",
       "use_when": "portraits, logos, architecture, anything where contours matter more than shading",
-      "settings": { "mode": "shape", "width": 90, "strength": 0.35, "contrast": 0.2, "sharpen": 0.8 },
+      "settings": {
+        "mode": "shape",
+        "width": 90,
+        "strength": 0.35,
+        "contrast": 0.2,
+        "sharpen": 0.8
+      },
       "freehand": {
         "ramp": " .,:;-=+*#%@",
         "strokes": "/ \\ | - _ ( ) { } [ ] < > ^ v ~ ' ` , . \" for contours; ' . : for shading near edges only",
@@ -56,7 +94,12 @@
       "name": "retro-gb",
       "description": "Game Boy: four greens, Bayer 4×4 ordered dither, chunky pixels.",
       "use_when": "pixel-art / 8-bit mood, game dev READMEs, nostalgic UI mockups",
-      "settings": { "mode": "ansi", "width": 80, "palette": "gb", "alg": "bayer4" },
+      "settings": {
+        "mode": "ansi",
+        "width": 80,
+        "palette": "gb",
+        "alg": "bayer4"
+      },
       "freehand": {
         "ramp": " ░▒▓█",
         "strokes": "blocks only — ▀ ▄ █ ▌ ▐ ▖ ▗ ▘ ▝; no diagonals, everything is on a pixel grid",
@@ -72,11 +115,19 @@
       "name": "pico8",
       "description": "PICO-8's 16 colors with Floyd–Steinberg — vivid fantasy-console look.",
       "use_when": "colorful retro art, game jam posts, anywhere truecolor terminals are available",
-      "settings": { "mode": "ansi", "width": 96, "palette": "pico8", "alg": "floyd-steinberg" },
+      "settings": {
+        "mode": "ansi",
+        "width": 96,
+        "palette": "pico8",
+        "alg": "floyd-steinberg"
+      },
       "freehand": {
         "ramp": " ░▒▓█",
         "strokes": "blocks; color carries the form, outlines optional",
-        "rules": ["palette is fixed: black, dark-blue, dark-purple, dark-green, brown, dark-gray, light-gray, white, red, orange, yellow, green, blue, indigo, pink, peach", "dither between two adjacent palette colors instead of inventing a midtone"]
+        "rules": [
+          "palette is fixed: black, dark-blue, dark-purple, dark-green, brown, dark-gray, light-gray, white, red, orange, yellow, green, blue, indigo, pink, peach",
+          "dither between two adjacent palette colors instead of inventing a midtone"
+        ]
       },
       "example_command": "ditherlab ansi photo.png --theme pico8"
     },
@@ -84,11 +135,19 @@
       "name": "newsprint",
       "description": "Clustered-dot halftone like a newspaper photo, mono half-blocks.",
       "use_when": "editorial / zine aesthetics, print-like posters, 1-bit displays",
-      "settings": { "mode": "half", "width": 100, "alg": "halftone8", "contrast": 0.1 },
+      "settings": {
+        "mode": "half",
+        "width": 100,
+        "alg": "halftone8",
+        "contrast": 0.1
+      },
       "freehand": {
         "ramp": " ·∙•●█",
         "strokes": "dots of growing size arranged on a 45° grid; outlines are implied, never drawn",
-        "rules": ["tone = dot size, not dot density; keep the grid regular", "highlights are empty, shadows are merged dots"]
+        "rules": [
+          "tone = dot size, not dot density; keep the grid regular",
+          "highlights are empty, shadows are merged dots"
+        ]
       },
       "example_command": "ditherlab half photo.png --theme newsprint"
     },
@@ -96,11 +155,21 @@
       "name": "blueprint",
       "description": "Edge sketch on a blue ground — technical drawing feel.",
       "use_when": "diagrams of objects, architecture, schematics, product shots",
-      "settings": { "mode": "edge", "width": 100, "threshold": 0.16, "blur": 0.6, "paper": false },
+      "settings": {
+        "mode": "edge",
+        "width": 100,
+        "threshold": 0.16,
+        "blur": 0.6,
+        "paper": false
+      },
       "freehand": {
         "ramp": " .:",
         "strokes": "- | / \\ + for lines and joins; box-drawing ─ │ ┼ when Unicode is fine",
-        "rules": ["only contours and construction lines — no shading", "label with small caps text set off by a leader line", "keep line weights uniform"]
+        "rules": [
+          "only contours and construction lines — no shading",
+          "label with small caps text set off by a leader line",
+          "keep line weights uniform"
+        ]
       },
       "example_command": "ditherlab edge product.png --theme blueprint"
     },
@@ -108,11 +177,19 @@
       "name": "1bit-mac",
       "description": "Classic Macintosh: Atkinson dither, high contrast, quadrant blocks for 2×2 pixels per cell.",
       "use_when": "HyperCard / early-Mac nostalgia, crisp 1-bit icons, sparse clean shading",
-      "settings": { "mode": "quadrant", "width": 90, "alg": "atkinson", "contrast": 0.15 },
+      "settings": {
+        "mode": "quadrant",
+        "width": 90,
+        "alg": "atkinson",
+        "contrast": 0.15
+      },
       "freehand": {
         "ramp": " ░▒█",
         "strokes": "▘ ▝ ▖ ▗ ▀ ▄ ▌ ▐ █ on a 2×2 sub-grid; diagonals are stair-steps",
-        "rules": ["Atkinson leaves highlights pure white — do not fill them", "shadows are sparse dot clusters, not solid"]
+        "rules": [
+          "Atkinson leaves highlights pure white — do not fill them",
+          "shadows are sparse dot clusters, not solid"
+        ]
       },
       "example_command": "ditherlab quadrant icon.png --theme 1bit-mac"
     },
@@ -120,11 +197,20 @@
       "name": "amber",
       "description": "Amber CRT phosphor: shade blocks tinted amber on near-black.",
       "use_when": "terminal splash screens, hacker/retro-computing mood",
-      "settings": { "mode": "color", "width": 100, "palette": "amber", "charset": "blocks", "alg": "atkinson" },
+      "settings": {
+        "mode": "color",
+        "width": 100,
+        "palette": "amber",
+        "charset": "blocks",
+        "alg": "atkinson"
+      },
       "freehand": {
         "ramp": " ░▒▓█",
         "strokes": "blocks and box-drawing; monochrome, so composition is all contrast",
-        "rules": ["one hue; never mix colors", "scanline feel: horizontal runs read better than vertical"]
+        "rules": [
+          "one hue; never mix colors",
+          "scanline feel: horizontal runs read better than vertical"
+        ]
       },
       "example_command": "ditherlab color logo.png --theme amber"
     },
@@ -132,7 +218,12 @@
       "name": "3d-wire",
       "description": "Rendered 3D primitives turned into braille — the terminal donut, any shape.",
       "use_when": "spinning logos, demos, 3D mood pieces, explaining geometry",
-      "settings": { "mode": "braille", "width": 70, "contrast": 0.1, "alg": "floyd-steinberg" },
+      "settings": {
+        "mode": "braille",
+        "width": 70,
+        "contrast": 0.1,
+        "alg": "floyd-steinberg"
+      },
       "freehand": {
         "ramp": " .:-=+*#%@",
         "strokes": "shade by surface normal · light: face toward light = dense, away = sparse; silhouette with / \\ | -",
