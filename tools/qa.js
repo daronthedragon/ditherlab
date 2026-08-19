@@ -60,8 +60,9 @@ async function main() {
   let ws = null, exitCode = 1;
   try {
     let targets = null;
-    for (let i = 0; i < 50 && !targets; i++) { try { targets = await getJson("http://127.0.0.1:" + DBG + "/json"); } catch (e) { await sleep(200); } }
-    if (!targets) throw new Error("devtools endpoint never came up");
+    let procDead = null; proc.on("exit", (code) => { procDead = code == null ? "signal" : code; });
+    for (let i = 0; i < 150 && !targets; i++) { if (procDead != null) break; try { targets = await getJson("http://127.0.0.1:" + DBG + "/json"); } catch (e) { await sleep(200); } }
+    if (!targets) throw new Error(procDead != null ? "browser exited with " + procDead + " before the devtools endpoint came up" : "devtools endpoint never came up in 30s");
     const page = targets.find((t) => t.type === "page") || targets[0];
     ws = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
