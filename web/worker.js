@@ -1,6 +1,6 @@
 /* ditherlab render worker — keeps the UI thread free during video/webcam. */
 "use strict";
-importScripts("../src/core.js", "../src/font5x7.js", "../src/symbols.js", "../src/artcodec.js", "../src/scene.js", "../src/tune.js");
+importScripts("../src/core.js", "../src/font5x7.js", "../src/font8x16.js", "../src/symbols.js", "../src/artcodec.js", "../src/scene.js", "../src/tune.js");
 self.onmessage = (e) => {
   const { id, kind, image, opts } = e.data;
   try {

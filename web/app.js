@@ -9,7 +9,7 @@
     mode: "braille", width: 100, aspect: 0.5, alg: "floyd-steinberg", strength: 1, threshold: 0.5,
     serpentine: true, charset: "classic", customCharset: "", palette: "", autoN: 8, customPalette: "",
     edges: false, color: false, space: false, frame: "", exactFont: false, symbolSets: "blocks,geometric,braille", mono: false,
-    brightness: 0, contrast: 0, gamma: 1, sharpen: 0, blur: 0, invert: false, paper: false,
+    brightness: 0, contrast: 0, gamma: 1, sharpen: 0, blur: 0, invert: false, paper: false, levels: false, localContrast: 0,
   };
   const S = Object.assign({}, DEFAULTS);     // settings
   let image = core.demoImage(320, 320);      // current source (RGBA)
@@ -70,6 +70,7 @@
     edges: ["edges", "bool"], color: ["color", "bool"], space: ["space", "bool"], frame: ["frame", "value"], exactFont: ["exactFont", "bool"], symbolSets: ["symbolSets", "value"], mono: ["mono", "bool"],
     brightness: ["brightness", "num100"], contrast: ["contrast", "num100"], gamma: ["gamma", "num100"],
     sharpen: ["sharpen", "num100"], blur: ["blur", "num10"], invert: ["invert", "bool"], paper: ["paper", "bool"],
+    levels: ["levels", "bool"], localContrast: ["localContrast", "num100"],
   };
   const SCALE = { num: 1, num10: 10, num100: 100 };
   function readControl(key) {
@@ -88,7 +89,7 @@
   }
   function fmt(key, v) {
     if (key === "width" || key === "autoN") return String(v);
-    if (key === "gamma" || key === "sharpen" || key === "blur") return Number(v).toFixed(1);
+    if (key === "gamma" || key === "sharpen" || key === "blur" || key === "localContrast") return Number(v).toFixed(1);
     return Number(v).toFixed(2);
   }
   function syncAll() { for (const k of Object.keys(BIND)) writeControl(k); reflectUI(); }
@@ -161,7 +162,7 @@
       charset: [...S.customCharset].length >= 2 ? S.customCharset : (S.mode === "shape" ? undefined : S.charset),
       palette: paletteSpec(), edges: S.edges, color: S.color, space: S.space,
       brightness: S.brightness, contrast: S.contrast, gamma: S.gamma, sharpen: S.sharpen, blur: S.blur,
-      invert: S.invert, paper: S.paper,
+      invert: S.invert, paper: S.paper, levels: S.levels, localContrast: S.localContrast,
       atlas: S.mode === "shape" && S.exactFont ? fontAtlas() : undefined,
       symbols: S.mode === "symbols" ? S.symbolSets : undefined, mono: S.mode === "symbols" ? S.mono : undefined,
     };
@@ -649,6 +650,8 @@
     if (o.gamma !== 1) parts.push("--gamma", o.gamma);
     if (o.sharpen) parts.push("--sharpen", o.sharpen);
     if (o.blur) parts.push("--blur", o.blur);
+    if (o.levels) parts.push("--levels");
+    if (o.localContrast) parts.push("--clahe", o.localContrast);
     if (o.invert) parts.push("--invert");
     if (o.paper) parts.push("--paper");
     if (!o.serpentine) parts.push("--no-serpentine");
@@ -749,12 +752,12 @@
   // ------------------------------------------------ banner (bitmap font, or any browser font → current mode)
   function renderBanner() {
     const text = $("bannerText").value || " ", font = $("bannerFont").value, bitmap = font === "bitmap";
-    $("bannerStyleRow").style.display = bitmap ? "" : "none";
-    $("bannerCharRow").style.display = bitmap ? "" : "none";
+    $("bannerStyleRow").style.display = bitmap || font === "mono" ? "" : "none";
+    $("bannerCharRow").style.display = bitmap || font === "mono" ? "" : "none";
     try {
-      if (bitmap) {
-        $("banner").textContent = finish(codec.renderBanner(text, { style: $("bannerStyle").value, scale: Number($("bannerScale").value) || 1, char: $("bannerChar").value || "█" }));
-        $("bannerInfo").innerHTML = "5×7 bitmap font · <code>ditherlab text " + escapeHtml(JSON.stringify(text)) + ($("bannerStyle").value !== "block" ? " --style " + $("bannerStyle").value : "") + "</code>";
+      if (bitmap || font === "mono") {
+        $("banner").textContent = finish(codec.renderBanner(text, { style: $("bannerStyle").value, scale: Number($("bannerScale").value) || 1, char: $("bannerChar").value || "█", font: font === "mono" ? "mono" : undefined }));
+        $("bannerInfo").innerHTML = (font === "mono" ? "8×16 mono atlas" : "5×7 bitmap font") + " · <code>ditherlab text " + escapeHtml(JSON.stringify(text)) + ($("bannerStyle").value !== "block" ? " --style " + $("bannerStyle").value : "") + (font === "mono" ? " --font mono" : "") + "</code>";
         return;
       }
       const cv = document.createElement("canvas"), ctx = cv.getContext("2d");
@@ -829,7 +832,12 @@
     history.replaceState(null, "", url);
     copyText(url, null, "share link copied (settings only, not the image)");
   });
-  $("resetTone").addEventListener("click", () => { for (const k of ["brightness", "contrast", "gamma", "sharpen", "blur", "invert", "paper"]) S[k] = DEFAULTS[k]; syncAll(); schedule(); });
+  $("resetTone").addEventListener("click", () => { for (const k of ["brightness", "contrast", "gamma", "sharpen", "blur", "invert", "paper", "levels", "localContrast"]) S[k] = DEFAULTS[k]; syncAll(); schedule(); });
+  $("copyMd").addEventListener("click", () => {
+    const plain = codec.stripAnsi(lastArt);
+    const md = "```\n" + plain + "\n```\n\n<sub>`" + cliCommand() + "` — made with [ditherlab](https://github.com/daronthedragon/ditherlab).</sub>\n";
+    copyText(md, $("copyMd"), "README snippet copied");
+  });
   window.addEventListener("keydown", (e) => {
     if (e.target.matches("input, textarea, select")) return;
     if (e.key === "c" && !e.ctrlKey && !e.metaKey && activeTab === "art") $("copyArt").click();

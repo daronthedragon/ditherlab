@@ -148,6 +148,9 @@
       <input type="range" id="contrast" min="-95" max="95" value="0"></label>
     <label class="range">gamma <output id="gammaOut">1.0</output>
       <input type="range" id="gamma" min="20" max="300" value="100"></label>
+    <div class="checks"><label title="stretch the 1st..99th percentile to full range"><input type="checkbox" id="levels"> auto-levels</label></div>
+    <label class="range">local contrast <output id="localContrastOut">0.0</output>
+      <input type="range" id="localContrast" min="0" max="100" value="0"></label>
     <label class="range">sharpen <output id="sharpenOut">0.0</output>
       <input type="range" id="sharpen" min="0" max="200" value="0"></label>
     <label class="range">blur <output id="blurOut">0.0</output>
@@ -179,6 +182,7 @@
       <button id="copyArt" title="copy as plain text (C)">copy</button>
       <button id="autoBtn" title="search settings for the best structural match (auto-tune)">auto ✦</button>
       <button id="copyCli" title="copy the equivalent CLI command">copy CLI</button>
+      <button id="copyMd" title="copy a README-ready markdown snippet (code block + command)">copy README</button>
       <div class="menu">
         <button id="dlMenuBtn">download ▾</button>
         <div class="menuList" id="dlMenu">
@@ -287,6 +291,7 @@
       <input type="text" id="bannerText" value="DITHER" spellcheck="false" autocomplete="off" placeholder="TEXT">
       <label class="inline">font <select id="bannerFont">
         <option value="bitmap">5×7 bitmap</option>
+        <option value="mono">8×16 mono (lowercase)</option>
         <option value="Impact, 'Arial Black', sans-serif">Impact</option>
         <option value="Georgia, 'Times New Roman', serif">Georgia</option>
         <option value="'Courier New', monospace">Courier</option>
@@ -317,6 +322,7 @@
 
 <script src="../src/core.js"></script>
 <script src="../src/font5x7.js"></script>
+<script src="../src/font8x16.js"></script>
 <script src="../src/symbols.js"></script>
 <script src="../src/artcodec.js"></script>
 <script src="../src/gif.js"></script>

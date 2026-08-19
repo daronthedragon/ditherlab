@@ -6,7 +6,7 @@
 
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blueviolet)](package.json)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/tests-48%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-54%20passing-brightgreen)](#development)
 [![Live](https://img.shields.io/badge/web%20UI-live-7ee0b4)](https://daronthedragon.github.io/ditherlab/web/)
 [![MCP](https://img.shields.io/badge/MCP-server-8a7bff)](#agents-cli-mcp-skill-themes)
 [![License](https://img.shields.io/badge/license-MIT-black)](LICENSE)
@@ -157,14 +157,16 @@ PNG, **JPEG (baseline + progressive, EXIF-rotated)**, BMP, PGM/PPM decode with z
 | `ditherlab decode <art.txt> -o out.png` | ASCII / braille / quadrant / sextant / ANSI art → image (auto-detects; stdin works) |
 | `ditherlab render <art.txt> -o art.png` | a *picture of the art* (glyphs rasterized); `.gif` for form-feed-separated flipbooks |
 | `ditherlab undither <img> -o out.png` | blur a dithered image back into the tones that produced it (`--radius`) |
-| `ditherlab text "MSG"` | 5×7 banner (`--style block\|half\|braille`, `--scale N`) |
+| `ditherlab text "MSG"` | banner: 5×7 bitmap by default, `--font mono` for real 8×16 glyphs with lowercase (`--style block\|shadow\|half\|braille\|quadrant`, `--scale N`) |
+| `ditherlab tui <img>` | interactive terminal explorer — keys cycle mode, width, algorithm, tone, palette, theme; prints the command on quit |
+| `ditherlab side a.txt b.txt` | join arts side by side with optional titles (before/after) |
 | `ditherlab demo [mode]` | render the built-in test scene, no image needed |
 | `ditherlab info` | list modes, algorithms, charsets, palettes |
 | `ditherlab serve [port]` | open the local web UI |
 | `ditherlab themes` · `theme show\|save\|remove` | list, inspect, teach, forget themes (see below) |
 | `ditherlab mcp` | run as an MCP server over stdio |
 
-Common flags: `-w` width in chars, `-a` algorithm, `--theme <name>`, `--strength`, `--color` (truecolor cells for braille/half/quadrant/sextant), `--edges`, `--frame single|double|round|heavy|ascii --title …`, `--invert`, `--paper`, `--brightness/--contrast/--gamma/--sharpen/--blur`, `--threshold`, `--seed`, `--json`, `-o` — text modes write `.txt .ans .html .svg .png` by extension.
+Common flags: `-w` width in chars (defaults to the terminal width on a TTY), `--rows N` (cap the height), `-a` algorithm, `--theme <name>`, `--levels` (auto-levels), `--clahe 0..1` (local contrast), `--font bitmap|mono`, `--strength`, `--color` (truecolor cells for braille/half/quadrant/sextant), `--edges`, `--frame single|double|round|heavy|ascii --title …`, `--invert`, `--paper`, `--brightness/--contrast/--gamma/--sharpen/--blur`, `--threshold`, `--seed`, `--json`, `-o` — text modes write `.txt .ans .html .svg .png` by extension.
 
 **Algorithms:** floyd-steinberg (default), atkinson, jjn, stucki, burkes, sierra, sierra-lite, stevenson-arce, riemersma (Hilbert curve), bayer2/4/8/16, halftone, halftone8, bluenoise (64×64 void-and-cluster, generated at runtime), random, none.
 
@@ -178,6 +180,14 @@ Common flags: `-w` width in chars, `-a` algorithm, `--theme <name>`, `--strength
 </p>
 
 <sub>`ditherlab ansi photo.jpg -w 64 -p gb` — truecolor `▀` half-blocks (two pixels per character), here quantized to the Game Boy palette. The image is a real captured run, rendered to SVG with [runshot](https://github.com/daronthedragon/runshot). Raw escapes: [examples/sphere.ans](examples/sphere.ans).</sub>
+
+## Tone: auto-levels and local contrast
+
+Dithering is only as good as the tones it is fed. `--levels` stretches the 1st–99th percentile to full range (hazy skies and murky interiors come alive; measured +0.02 on the structural score for a foggy 4K wallpaper); `--clahe 0.4` is a CLAHE-lite local-contrast pass (tiled histogram equalization with a clip limit, bilinearly blended) for detail hiding in shadows. `auto` tries `--levels` on its winner as a second stage. Both are sliders in the web UI.
+
+## A real font for banners and pictures of art
+
+`src/font8x16.js` is an 8×16 glyph atlas rendered from Cascadia Mono (OFL; notice in `LICENSES/`). `ditherlab text "hello" --font mono --style half` gives real lowercase banners; `render` and `play -o x.gif` rasterize art with it by default, so a "picture of the art" looks like a terminal, and `shape --font mono` matches against true glyph shapes in Node (the web UI already uses your display font).
 
 ## Symbols mode: the chafa approach
 
@@ -325,7 +335,8 @@ Three ways in, one core:
   - `references/3d-and-shading.md` — `ditherlab 3d`, the ten-line PGM compute-first method, isometric/perspective, shading order, materials
   - `references/freehand.md` — grid passes, block letters, frames, tiny icons, diagrams, a failure table
   - `references/themes.md` — the theme schema and the self-teaching loop
-  - `gallery.json` — 30 exemplars with notes (`ditherlab gallery cat`), `scenes/` — five worked scene files
+  - `gallery.json` — 37 exemplars with notes, 7 of them generated by the tool with their commands recorded (`ditherlab gallery cat`), `scenes/` — five worked scene files
+  - `themes.json` — 18 themes: readme terminal terminal-hd photo-hd sketch retro-gb pico8 newsprint blueprint 1bit-mac amber 3d-wire nfo matrix cyberpunk vaporwave noir print
 
   Install: `cp -r ditherlab/skill ~/.claude/skills/ascii-art`.
 
@@ -349,13 +360,14 @@ The skill ships with an eval (`skill/eval.json`, runnable with [skillsmith](http
 npm test
 ```
 
-48 tests, `node:test`, no dev dependencies either: dither math (kernel energy
+54 tests, `node:test`, no dev dependencies either: dither math (kernel energy
 conservation, Bayer and blue-noise matrix properties, Hilbert coverage,
 palette purity, auto-palette bounds), exact braille / quadrant / sextant and
 PNG round-trips, ANSI encode/decode fidelity, HTML/SVG export, GIF LZW verified
 against a reference decoder, the JPEG decoder against ffmpeg (PSNR on 4:4:4,
 4:2:0, grayscale, restart-interval files) and EXIF transforms, the symbol
-library and matcher, 3D renderer geometry and CSG, scene DSL parsing
+library and matcher, auto-levels and local contrast, the 8×16 atlas and mono
+banners, 3D renderer geometry and CSG, scene DSL parsing
 and placement, distance fields, tuner ordering, glyph atlases, gallery
 integrity, shape-mode behaviour, theme resolution, the MCP handler and
 resources, hand-built BMP fixtures, CLI end-to-end.

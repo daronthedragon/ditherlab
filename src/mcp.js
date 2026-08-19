@@ -36,6 +36,10 @@ const RENDER_PROPS = {
   mono: { type: "boolean", description: "symbols mode without color (text only)." },
   invert: { type: "boolean" }, paper: { type: "boolean", description: "Light-background convention." },
   frame: { type: "string", enum: Object.keys(codec.FRAMES), description: "Box-drawing frame around the art." },
+  levels: { type: "boolean", description: "Auto-levels (stretch 1st..99th percentile) before dithering — helps hazy or murky photos." },
+  localContrast: { type: "number", description: "Local contrast (CLAHE-lite) 0..1." },
+  rows: { type: "integer", description: "Cap the height in rows; width is reduced to fit." },
+  font: { type: "string", enum: ["bitmap", "mono"], description: "Glyph source for banners/rasterizing/shape: bitmap 5x7 (default for banners) or mono 8x16 (real lowercase letters)." },
   title: { type: "string", description: "Title in the frame's top border." },
 };
 
@@ -67,7 +71,7 @@ const TOOLS = [
     inputSchema: {
       type: "object", required: ["text"],
       properties: {
-        text: { type: "string" }, style: { type: "string", enum: codec.BANNER_STYLES },
+        text: { type: "string" }, style: { type: "string", enum: codec.BANNER_STYLES }, font: { type: "string", enum: ["bitmap", "mono"], description: "mono = real lowercase letters (8x16)." },
         scale: { type: "integer" }, char: { type: "string", description: "Ink character for block/shadow." },
         frame: { type: "string", enum: Object.keys(codec.FRAMES) }, title: { type: "string" },
       },
@@ -181,8 +185,13 @@ function call(name, a) {
   switch (name) {
     case "render_text_art": {
       const opts = themes.resolveOptions(a, a.theme);
-      const art = finish(codec.render(loadInput(a), opts), a);
-      return [text(art)];
+      const img = loadInput(a);
+      let art = codec.render(img, opts);
+      if (a.rows) { // shrink width until it fits
+        let w = opts.width || 80, rows = art.split("\n").length;
+        for (let i = 0; i < 6 && rows > a.rows && w > 8; i++) { w = Math.max(8, Math.floor((w * a.rows) / rows) - (i ? 1 : 0)); art = codec.render(img, Object.assign({}, opts, { width: w })); rows = art.split("\n").length; }
+      }
+      return [text(finish(art, a))];
     }
     case "render_3d": {
       const opts = themes.resolveOptions(a, a.theme);
@@ -194,7 +203,7 @@ function call(name, a) {
       return [text(finish(codec.render(img, opts), a))];
     }
     case "banner": {
-      const art = codec.renderBanner(a.text, { style: a.style, scale: a.scale, char: a.char });
+      const art = codec.renderBanner(a.text, { style: a.style, scale: a.scale, char: a.char, font: a.font });
       return [text(finish(art, a))];
     }
     case "decode_art": {
@@ -204,7 +213,7 @@ function call(name, a) {
       return [text("decoded " + r.kind + " art (" + r.image.width + "×" + r.image.height + " px)"), imageContent(img)];
     }
     case "render_art_image": {
-      const img = codec.rasterize(a.art, { scale: a.scale || 2, paper: a.paper });
+      const img = codec.rasterize(a.art, { scale: a.scale || 2, paper: a.paper, font: a.font || "mono" });
       if (a.out_path) { io.saveImage(a.out_path, img); return [text("wrote " + a.out_path + " (" + img.width + "×" + img.height + ")")]; }
       return [text("rasterized " + img.width + "×" + img.height + " px"), imageContent(img)];
     }
@@ -288,7 +297,7 @@ function handle(req) {
   if (method === "initialize") {
     return reply(id, {
       protocolVersion: (params && params.protocolVersion) || "2024-11-05",
-      capabilities: { tools: {}, resources: {} },
+      capabilities: { tools: {}, resources: {}, prompts: {} },
       serverInfo: { name: "ditherlab", version: VERSION },
       instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; score_art to check an attempt; draw_scene to build a subject from geometry; use mode 'symbols' for the highest-fidelity terminal output; render_3d (primitives, CSG scenes, extruded text) for 3D; banner for text; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
     });
@@ -322,7 +331,16 @@ function handle(req) {
     if (txt == null) return fail(id, -32602, "unknown resource: " + uri);
     return reply(id, { contents: [{ uri, mimeType: mime, text: txt }] });
   }
-  if (method === "prompts/list") return reply(id, { prompts: [] });
+  if (method === "prompts/list") return reply(id, { prompts: [
+    { name: "ascii-art", description: "Make text art of something, in a named style, for a destination (README, terminal, chat).", arguments: [{ name: "subject", description: "what to draw, or an image path", required: true }, { name: "style", description: "theme name or a look, e.g. sketch, retro-gb, newspaper", required: false }, { name: "destination", description: "readme | terminal | chat | plain", required: false }] },
+    { name: "decode-art", description: "Explain what a piece of pasted ASCII/braille/ANSI art depicts, by decoding it.", arguments: [{ name: "art", required: true }] },
+  ] });
+  if (method === "prompts/get") {
+    const name = params && params.name, args = (params && params.arguments) || {};
+    if (name === "ascii-art") return reply(id, { description: "ditherlab art workflow", messages: [{ role: "user", content: { type: "text", text: "Make text art of: " + (args.subject || "(subject)") + (args.style ? " in the style '" + args.style + "'" : "") + (args.destination ? " for " + args.destination : "") + ".\nProcedure: 1) list_themes and pick the theme that matches the style/destination. 2) If the subject is an image path, render_text_art with that theme (auto_tune if unsure); if it is a described subject, draw_scene (geometry) or render_3d; for short words, banner. 3) score_art the result against the source when there is one; below 0.75 retry with symbols/braille or a wider width. 4) Show the art verbatim with the command that made it." } }] });
+    if (name === "decode-art") return reply(id, { description: "decode pasted art", messages: [{ role: "user", content: { type: "text", text: "Decode this art with decode_art and describe what it depicts (shapes, subject, style), then suggest how to re-render it better if it looks poor:\n\n" + (args.art || "") } }] });
+    return fail(id, -32602, "unknown prompt: " + name);
+  }
   if (id !== undefined) fail(id, -32601, "method not found: " + method);
 }
 

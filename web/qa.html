@@ -82,6 +82,9 @@ function runQA() { try {
     out.atlasAInk = L.codec.atlasTable(atlas).glyphs.find((g) => g.ch === "A").ink;
     set("mode", "shape"); set("exactFont", true); out.exactShapeOk = art().length > 100; set("exactFont", false); set("mode", "braille");
     set("mode", "symbols"); out.symbolsColorSpans = d.querySelectorAll("#art span").length; set("mono", true); out.symbolsMonoOk = art().length > 100 && d.querySelectorAll("#art span").length === 0; out.symbolsCli = L.cliCommand(); set("mono", false); set("mode", "braille");
+    set("levels", true); set("localContrast", 0.5); out.toneCli = L.cliCommand(); out.toneArtOk = art().length > 100; set("levels", false); set("localContrast", 0);
+    d.querySelector('#tabs button[data-tab="banner"]').click(); $("bannerFont").value = "mono"; $("bannerFont").dispatchEvent(new w.Event("input")); out.monoBannerRows = $("banner").textContent.split(String.fromCharCode(10)).length; $("bannerFont").value = "bitmap"; $("bannerFont").dispatchEvent(new w.Event("input"));
+    d.querySelector('#tabs button[data-tab="art"]').click(); L.render();
     const tuned = L.tune.tune(L.core.demoImage(120, 120), { mode: "braille", width: 30, budget: 8 }); out.tuneBest = tuned.best ? +tuned.best.score.toFixed(3) : null; out.tuneTried = tuned.tried;
     out.gifEncoder = typeof w.GifEncoder === "object" || typeof L.core === "object";
   } catch (e) { errors.push("harness: " + e.message + " @ " + (e.stack || "").split("\n")[1]); }

@@ -37,6 +37,10 @@ strength charset palette threshold contrast brightness gamma sharpen blur
 edges color space paper invert aspect frame`). `freehand` is for the cases
 where the agent draws by hand (diagrams, logos): it is the style sheet.
 
+Shipped themes (18): readme, terminal, terminal-hd, photo-hd, sketch, retro-gb,
+pico8, newsprint, blueprint, 1bit-mac, amber, 3d-wire, nfo, matrix, cyberpunk,
+vaporwave, noir, print. `ditherlab themes` prints each with its freehand rules.
+
 ## Using themes
 
 ```

@@ -55,8 +55,9 @@ Run every time, in order. Stop at the first step that resolves the task.
    and prints the best art plus its command. Paste output verbatim. Add
    `--save-theme <name> --use-when "…"` when the result is worth keeping.
 3. **Banner text**: `ditherlab text "SHIP IT"` (`--style block|shadow|half|
-   braille|quadrant`, `--frame round --title …`). Never hand-type block
-   letters.
+   braille|quadrant`, `--frame round --title …`). Lowercase or a real
+   typeface look: `--font mono` (8×16 glyphs; pair with `--style half` or
+   `braille` to keep it short). Never hand-type block letters.
 4. **3D / spinning / "donut" / 3D logo**: `ditherlab 3d torus --rx 0.9
    --ry 0.6 -w 70 --mode braille`; `--spin --frames 24 -o spin.gif`
    animates; `--mode shape` sketches; `ditherlab 3d --text "GO" --ry 0.4`
@@ -84,7 +85,11 @@ Run every time, in order. Stop at the first step that resolves the task.
    art.txt -o art.png` makes a picture of the art itself.
 8. **Dithered image file**: `ditherlab dither in.png -p gb -o out.png`
    (`-p auto:8` builds a palette from the image; `undither` reverses).
-9. **Nothing to hand**: `ditherlab demo [mode]`.
+9. **Exploring by eye** (a human is watching): `ditherlab tui photo.jpg` —
+   keys cycle mode/width/algorithm/tone/palette/theme live; `e` prints the
+   equivalent command, `q` quits and prints it. `ditherlab side a.txt b.txt
+   --titles "before|after"` joins two arts for comparison.
+10. **Nothing to hand**: `ditherlab demo [mode]`.
 
 ## Picking mode and width
 
@@ -101,7 +106,11 @@ Run every time, in order. Stop at the first step that resolves the task.
 | Subject from description | `draw` (2D scene) or `3d --scene/--text` → any mode | 50–90 |
 | Tiny icon / mascot | `gallery <name>` exemplar, adapted | ≤ 12 |
 
-Tune, in order: `--contrast 0.2` flat → punchier; `--sharpen 0.6` mushy →
+Height budget: `--rows N` shrinks the width until the art fits N lines —
+use it whenever the destination has a known height (a 24-row terminal, a
+chat bubble, a README section). Tune, in order: `--levels` for hazy or murky
+photos (auto-levels), `--clahe 0.4` for detail hidden in shadows/skies,
+`--contrast 0.2` flat → punchier; `--sharpen 0.6` mushy →
 crisp; `--invert` tones backwards; `--paper` light background; `-a atkinson`
 sparse/clean, `-a bayer4` retro, `-a bluenoise` grain without pattern;
 `--strength 0.5` calms a busy dither; `--frame round --title` when the art

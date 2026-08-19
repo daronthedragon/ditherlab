@@ -1,0 +1,21 @@
+<!DOCTYPE html><meta charset="utf-8"><title>atlas</title>
+<!-- Regenerate src/font8x16.js: open this page in a browser with the font installed and copy #out, or run:
+     msedge --headless=new --dump-dom tools/make-atlas.html  (see package.json "atlas" script) -->
+<pre id="out">…</pre>
+<script>
+(async () => {
+  const family = '"Cascadia Mono"', size = 13, cw = 8, ch = 16;
+  if (document.fonts && document.fonts.load) { try { await document.fonts.load(size + "px " + family); } catch (e) {} }
+  const cv = document.createElement("canvas"), ctx = cv.getContext("2d"); cv.width = cw; cv.height = ch;
+  const glyphs = {};
+  for (let c = 32; c < 127; c++) {
+    const chr = String.fromCharCode(c);
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cw, ch);
+    ctx.fillStyle = "#fff"; ctx.font = size + "px " + family; ctx.textBaseline = "alphabetic"; ctx.fillText(chr, 0, 12);
+    const d = ctx.getImageData(0, 0, cw, ch).data; let hex = "";
+    for (let y = 0; y < ch; y++) { let b = 0; for (let x = 0; x < cw; x++) if (d[(y * cw + x) * 4] > 120) b |= 0x80 >> x; hex += b.toString(16).padStart(2, "0"); }
+    glyphs[chr] = hex;
+  }
+  document.getElementById("out").textContent = JSON.stringify({ cell: [cw, ch], glyphs, font: "Cascadia Mono (OFL)" });
+})();
+</script>

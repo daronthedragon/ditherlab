@@ -28,7 +28,9 @@ Usage:
   ditherlab decode [art.txt] -o out.png  art → source pixels (auto-detects; stdin if no file)
   ditherlab render [art.txt] -o out.png  art → picture of the art (glyphs rasterized; .gif for flipbooks)
   ditherlab undither <image> -o out.png  blur a dithered image back into tones
-  ditherlab text "MESSAGE" [options]     5x7 banner text
+  ditherlab text "MESSAGE" [options]     banner text (5x7 bitmap; --font mono for real lowercase letters)
+  ditherlab tui <image>                  interactive explorer in the terminal (keys change mode/width/alg/tone/theme)
+  ditherlab side <a.txt> <b.txt> [...]   join art files side by side (before/after, comparisons)
   ditherlab themes | theme <cmd>         list / show / save / remove themes (see below)
   ditherlab gallery [name|tag]           hand-authored exemplars (cat, rocket, house, frames, …); --render -o x.png
   ditherlab font <atlas.json>            install a glyph atlas (exported from the web UI) for exact-font shape/render
@@ -47,7 +49,7 @@ Options:
   -o, --out <file>    text modes: .txt .ans .html .svg; images: .png .ppm .pgm; play: .gif .txt .ans
   -p, --palette <x>   bw gray4 gray16 gb cga ega pico8 c64 zx rgb8 amber green sepia blueprint,
                       auto:N (median cut + k-means from the image), or "#000,#fff,..."
-      --levels <n>    gray levels for dither command
+      --gray-levels <n>  gray levels for dither command
       --color         truecolor foreground per cell for braille / half / quadrant / sextant
       --symbols <s>   symbols mode: sets blocks,geometric,braille (default) + lines,sextant,ascii or "all"
       --mono          symbols mode without color (text only)
@@ -68,9 +70,14 @@ Options:
       --char <c>      text: ink character for block/shadow (default █)
       --rx --ry --rz  3d: rotation in radians   --zoom <n>   --spin  (play: animate)   --shininess <n>
       --text <s>      3d: extrude banner text   --extrude <img>  3d: extrude a bitmap   --scene <spec>  --depth <n>
+      --light x,y,z   3d: light direction (default -0.5,0.7,-0.6 = upper-left-front)
       --px <n>        draw: pixels per scene unit (default 4)
       --budget <n>    auto: max candidates (default all ~100)   --save-theme <name>  --use-when "…"
       --atlas <file>  use a glyph atlas for shape/render (default ~/.ditherlab/font.json if present)
+      --font <f>      bitmap (5x7, default for text) | mono (shipped 8x16, lowercase) — text/render/shape/play
+      --rows <n>      cap the height: width is reduced until the art fits in n rows
+      --levels        auto-levels (stretch 1st..99th percentile) before dithering
+      --clahe <0..1>  local contrast (CLAHE-lite) amount
       --fps <n>       play: frames per second (default 10)   --frames <n>  cap   --loop  repeat
       --demo          built-in test scene instead of an image file (play --demo animates it)
   -h, --help          this help
@@ -91,8 +98,8 @@ function fail(msg) {
 function parseArgs(argv) {
   const opts = { _: [] };
   const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help" };
-  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows"]);
-  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "levels", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget"]);
+  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels"]);
+  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels"]);
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
     if (a === "--") { opts._.push(...argv.slice(i + 1)); break; }
@@ -113,7 +120,7 @@ function readStdin() {
   try { return fs.readFileSync(0, "utf8"); } catch (e) { fail("no input file given and nothing on stdin"); }
 }
 
-const RENDER_KEYS = ["width", "alg", "charset", "strength", "paper", "invert", "edges", "space", "color", "mono", "symbols",
+const RENDER_KEYS = ["width", "alg", "charset", "strength", "paper", "invert", "edges", "space", "color", "mono", "symbols", "font", "levels",
   "brightness", "contrast", "gamma", "sharpen", "blur", "threshold", "seed", "aspect", "palette", "mode"];
 
 // explicit flags < theme < config defaults, resolved by themes.resolveOptions
@@ -132,9 +139,24 @@ function renderOpts(opts, mode) {
   explicit.atlas = loadAtlas(opts);
   if (opts["no-serpentine"]) explicit.serpentine = false;
   if (mode) explicit.mode = mode;
+  if (opts.clahe !== undefined) explicit.localContrast = opts.clahe;
   let out;
   try { out = themes.resolveOptions(explicit, opts.theme); } catch (e) { fail(e.message); }
+  // Default width: the terminal's, when drawing straight to a TTY.
+  if (out.width == null && !opts.out && process.stdout.isTTY && process.stdout.columns) out.width = Math.max(16, process.stdout.columns - 1);
+  if (opts.rows) out.maxRows = opts.rows;
   return out;
+}
+
+// Honor maxRows: shrink width until the art fits (cheap geometric solve, then verify).
+function renderFit(img, ropts) {
+  if (!ropts.maxRows) return codec.render(img, ropts);
+  const probe = (w) => codec.render(img, Object.assign({}, ropts, { width: w }));
+  let art = probe(ropts.width || 80), rows = art.split("\n").length;
+  if (rows <= ropts.maxRows) return art;
+  let w = Math.max(8, Math.floor(((ropts.width || 80) * ropts.maxRows) / rows));
+  for (let i = 0; i < 6; i++) { art = probe(w); rows = art.split("\n").length; if (rows <= ropts.maxRows) break; w = Math.max(8, w - Math.max(1, Math.ceil(w * 0.06))); }
+  return art;
 }
 
 function getImage(opts, what) {
@@ -166,7 +188,7 @@ function emit(text, opts, meta) {
   let body = text + "\n";
   if (ext === ".html") body = codec.toHtml(text, { paper: opts.paper, fontSize: opts.scale });
   else if (ext === ".svg") body = codec.toSvg(text, { paper: opts.paper, fontSize: opts.scale });
-  else if (ext === ".png") { io.saveImage(opts.out, codec.rasterize(text, { scale: opts.scale || 2, paper: opts.paper })); process.stderr.write("wrote " + opts.out + "\n"); return; }
+  else if (ext === ".png") { io.saveImage(opts.out, codec.rasterize(text, { scale: opts.scale || 2, paper: opts.paper, font: opts.font || "mono", atlas: loadAtlas(opts) })); process.stderr.write("wrote " + opts.out + "\n"); return; }
   else if (ext === ".txt") body = codec.stripAnsi(text) + "\n";
   fs.writeFileSync(opts.out, body, "utf8");
   process.stderr.write("wrote " + opts.out + "\n");
@@ -191,7 +213,7 @@ async function playFrames(nextFrame, opts, mode) {
     const img = await nextFrame(n);
     if (!img) break;
     const art = decorate(codec.render(img, ropts), opts);
-    if (ext === ".gif") gifFrames.push(codec.rasterize(art, { scale: opts.scale || 2, paper: opts.paper }));
+    if (ext === ".gif") gifFrames.push(codec.rasterize(art, { scale: opts.scale || 2, paper: opts.paper, font: opts.font || "mono", atlas: loadAtlas(opts) }));
     else if (ext === ".cast") textFrames.push(art);
     else if (ext) textFrames.push(ext === ".txt" ? codec.stripAnsi(art) : art);
     else {
@@ -234,14 +256,14 @@ async function main() {
 
   if (codec.MODES.includes(cmd)) {
     const img = getImage(opts, cmd + " art");
-    emit(codec.render(img, renderOpts(opts, cmd)), opts, { mode: cmd });
+    emit(renderFit(img, renderOpts(opts, cmd)), opts, { mode: cmd });
     return;
   }
 
   if (cmd === "demo") {
     const mode = opts._[0] || "braille";
     if (!codec.MODES.includes(mode)) fail("demo mode must be one of: " + codec.MODES.join(", "));
-    emit(codec.render(core.demoImage(320, 320), renderOpts(opts, mode)), opts, { mode });
+    emit(renderFit(core.demoImage(320, 320), renderOpts(opts, mode)), opts, { mode });
     return;
   }
 
@@ -263,6 +285,7 @@ async function main() {
     const renderScene = (t) => core.render3d({
       shape, objects, rx: (opts.rx || 0) + (opts.spin ? t * 0.9 : 0), ry: (opts.ry || 0) + (opts.spin ? t * 1.7 : 0), rz: opts.rz || 0,
       zoom: opts.zoom, shininess: opts.shininess, width: 240, height: 240, shadows: !opts["no-shadows"],
+      light: opts.light ? String(opts.light).split(",").map(Number) : undefined,
     });
     if (opts.spin) {
       const total = opts.frames || 48;
@@ -299,10 +322,16 @@ async function main() {
     const r = tune.tune(img, { mode, width: ropts.width || 80, budget: opts.budget, base, onProgress: opts.json ? null : (i, n) => { const pct = Math.floor((i / n) * 10); if (pct !== lastPct) { lastPct = pct; process.stderr.write("\r" + "tuning " + i + "/" + n); } } });
     if (!opts.json) process.stderr.write("\r" + " ".repeat(30) + "\r");
     if (!r.best) fail("no candidate rendered");
-    const describe = (c) => { const o = c.opts; return ["ditherlab", mode, opts.demo ? "--demo" : JSON.stringify(opts._[0]), "-w", o.width, "-a", o.alg, "--contrast", o.contrast, "--sharpen", o.sharpen, "--threshold", o.threshold, o.strength !== 1 ? "--strength " + o.strength : "", o.charset ? "-c " + o.charset : ""].filter((x) => x !== "").join(" "); };
+    // Second stage: does auto-levels help the winner?
+    {
+      const withLevels = Object.assign({}, r.best.opts, { levels: true });
+      const sc = tune.score(codec.render(img, withLevels), img);
+      if (sc.score > r.best.score + 0.005) { r.best = { opts: withLevels, score: sc.score, lum: sc.lum, edge: sc.edge, art: codec.render(img, withLevels) }; r.top.unshift(r.best); r.top = r.top.slice(0, 3); }
+    }
+    const describe = (c) => { const o = c.opts; return ["ditherlab", mode, opts.demo ? "--demo" : JSON.stringify(opts._[0]), "-w", o.width, "-a", o.alg, "--contrast", o.contrast, "--sharpen", o.sharpen, "--threshold", o.threshold, o.strength !== 1 ? "--strength " + o.strength : "", o.charset ? "-c " + o.charset : "", o.levels ? "--levels" : ""].filter((x) => x !== "").join(" "); };
     if (opts["save-theme"]) {
       const o = r.best.opts, settings = { mode, width: o.width, alg: o.alg, contrast: o.contrast, sharpen: o.sharpen, threshold: o.threshold };
-      if (o.strength !== 1) settings.strength = o.strength; if (o.charset) settings.charset = o.charset;
+      if (o.strength !== 1) settings.strength = o.strength; if (o.charset) settings.charset = o.charset; if (o.levels) settings.levels = true;
       themes.save({ name: opts["save-theme"], description: opts.desc || ("auto-tuned on " + (opts.demo ? "the demo scene" : path.basename(opts._[0])) + " (score " + r.best.score.toFixed(3) + ")"), use_when: opts["use-when"] || "", settings, example_command: describe(r.best) });
       process.stderr.write("saved theme '" + opts["save-theme"] + "'\n");
     }
@@ -325,6 +354,29 @@ async function main() {
     return;
   }
 
+  if (cmd === "tui") {
+    const img = getImage(opts, "the tui");
+    const ropts = renderOpts(opts);
+    delete ropts.width; // the tui sizes to the terminal
+    try { require("../src/tui.js").run(img, ropts, opts.demo ? "--demo" : opts._[0]); } catch (e) { fail(e.message); }
+    return;
+  }
+
+  if (cmd === "side") {
+    const files = opts._.filter(Boolean);
+    if (files.length < 2) fail("side <a.txt> <b.txt> [c.txt …]  (--gap n, --titles \"a|b\")");
+    const arts = files.map((f) => fs.readFileSync(f, "utf8").replace(/\r/g, "").replace(/\n+$/, "").split("\n"));
+    const gap = " ".repeat(opts.gap == null ? 3 : Number(opts.gap));
+    const widths = arts.map((a) => Math.max(...a.map((l) => [...codec.stripAnsi(l)].length)));
+    const rows = Math.max(...arts.map((a) => a.length));
+    const titles = opts.titles ? String(opts.titles).split("|") : null;
+    const lines = [];
+    if (titles) lines.push(titles.map((t, i) => (t || "").slice(0, widths[i]).padEnd(widths[i])).join(gap));
+    for (let r = 0; r < rows; r++) lines.push(arts.map((a, i) => { const l = a[r] || ""; const vis = [...codec.stripAnsi(l)].length; return l + " ".repeat(Math.max(0, widths[i] - vis)); }).join(gap));
+    emit(lines.join("\n"), opts, { files });
+    return;
+  }
+
   if (cmd === "gallery") {
     const gal = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "skill", "gallery.json"), "utf8")).pieces;
     const q = opts._[0];
@@ -336,7 +388,7 @@ async function main() {
     const names = gal[q] ? [q] : Object.keys(gal).filter((k) => (gal[k].tags || []).includes(q));
     if (!names.length) fail("no piece or tag named " + q);
     const text = names.map((k) => (names.length > 1 ? "# " + k + "\n" : "") + gal[k].art.replace(/\n$/, "")).join("\n\n");
-    if (opts.render || (opts.out && /\.png$/i.test(opts.out))) { const dest = opts.out || q + ".png"; io.saveImage(dest, codec.rasterize(text, { scale: opts.scale || 3, atlas: loadAtlas(opts) })); process.stderr.write("wrote " + dest + "\n"); return; }
+    if (opts.render || (opts.out && /\.png$/i.test(opts.out))) { const dest = opts.out || q + ".png"; io.saveImage(dest, codec.rasterize(text, { scale: opts.scale || 3, font: opts.font || "mono", atlas: loadAtlas(opts) })); process.stderr.write("wrote " + dest + "\n"); return; }
     emit(text + (names.length === 1 && gal[q].notes && !opts.json ? "\n# " + gal[q].notes : ""), opts, { names });
     return;
   }
@@ -380,8 +432,8 @@ async function main() {
     let src = img;
     if (opts.width) src = core.resampleRGBA(img, opts.width, Math.round((img.height / img.width) * opts.width));
     let palette = opts.palette;
-    if (!palette && opts.levels) {
-      const n = Math.max(2, opts.levels | 0);
+    if (!palette && opts["gray-levels"]) {
+      const n = Math.max(2, opts["gray-levels"] | 0);
       palette = [];
       for (let i = 0; i < n; i++) {
         const v = Math.round((i * 255) / (n - 1)).toString(16).padStart(2, "0");
@@ -419,12 +471,12 @@ async function main() {
     const dest = opts.out || "art.png";
     const frames = src.split(/\n?\x0c\n?/).filter((f) => f.trim());
     if (path.extname(dest).toLowerCase() === ".gif") {
-      const imgs = frames.map((f) => codec.rasterize(f, { scale: opts.scale || 2, paper: opts.paper }));
+      const imgs = frames.map((f) => codec.rasterize(f, { scale: opts.scale || 2, paper: opts.paper, font: opts.font || "mono", atlas: loadAtlas(opts) }));
       fs.writeFileSync(dest, Gif.fromImages(imgs, { delay: Math.round(100 / (opts.fps || 10)) }));
       process.stderr.write("wrote " + dest + " (" + imgs.length + " frames)\n");
       return;
     }
-    const img = codec.rasterize(frames[0] || src, { scale: opts.scale || 2, paper: opts.paper });
+    const img = codec.rasterize(frames[0] || src, { scale: opts.scale || 2, paper: opts.paper, font: opts.font || "mono", atlas: loadAtlas(opts) });
     io.saveImage(dest, img);
     process.stderr.write("wrote " + dest + " (" + img.width + "x" + img.height + ")\n");
     return;
@@ -442,7 +494,7 @@ async function main() {
   if (cmd === "text") {
     const msg = opts._.join(" ");
     if (!msg) fail('need a message: ditherlab text "HELLO"');
-    emit(codec.renderBanner(msg, { style: opts.style, scale: opts.scale, char: opts.char, aspect: opts.aspect }), opts, { banner: msg });
+    emit(codec.renderBanner(msg, { style: opts.style, scale: opts.scale, char: opts.char, aspect: opts.aspect, font: opts.font }), opts, { banner: msg });
     return;
   }
 

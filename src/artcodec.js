@@ -12,6 +12,15 @@ const ArtCodec = (() => {
   const core = isNode ? require("./core.js") : DitherCore;
   const FONT = isNode ? require("./font5x7.js") : Font5x7;
   const SYM = isNode ? require("./symbols.js") : DitherSymbols;
+  const FONT16 = isNode ? require("./font8x16.js") : (typeof Font8x16 !== "undefined" ? Font8x16 : null);
+  // opts.font: "bitmap" (5x7, default) | "mono" (shipped 8x16 atlas) | an atlas object
+  function fontAtlasFor(opts) {
+    if (!opts) return undefined;
+    if (opts.atlas) return opts.atlas;
+    if (opts.font === "mono" && FONT16) return FONT16;
+    if (opts.font && typeof opts.font === "object" && opts.font.glyphs) return opts.font;
+    return undefined;
+  }
 
   // Charsets run least-ink → most-ink. Dark terminal background assumed:
   // bright pixels get dense characters. `paper: true` flips for light bg.
@@ -49,6 +58,8 @@ const ArtCodec = (() => {
   // Shared tone pipeline: gray → sharpen/blur → tone curve → resample.
   function prepGray(img, opts, sw, sh) {
     let g = core.toGray(img);
+    if (opts.levels) g = core.autoLevels(g);
+    if (opts.localContrast > 0) g = core.localContrast(g, opts.localContrast);
     if (opts.blur > 0) g = core.blurGray(g, opts.blur);
     if (opts.sharpen > 0) g = core.sharpenGray(g, opts.sharpen, 1);
     g = core.adjustGray(g, {
@@ -234,8 +245,23 @@ const ArtCodec = (() => {
     return [Math.round(rgb.data[p] * a), Math.round(rgb.data[p + 1] * a), Math.round(rgb.data[p + 2] * a)];
   }
 
+  // Apply the gray tone ops to RGB by scaling each pixel with its luminance ratio.
+  function toneRGB(img, opts) {
+    if (!opts.levels && !(opts.localContrast > 0)) return img;
+    const g0 = core.toGray(img);
+    let g = g0;
+    if (opts.levels) g = core.autoLevels(g);
+    if (opts.localContrast > 0) g = core.localContrast(g, opts.localContrast);
+    const out = new Uint8ClampedArray(img.data.length);
+    for (let i = 0; i < g.data.length; i++) {
+      const k = g0.data[i] > 0.002 ? g.data[i] / g0.data[i] : 0, p = i * 4;
+      out[p] = img.data[p] * k; out[p + 1] = img.data[p + 1] * k; out[p + 2] = img.data[p + 2] * k; out[p + 3] = img.data[p + 3];
+    }
+    return { data: out, width: img.width, height: img.height };
+  }
+
   function prepRGB(img, opts, sw, sh) {
-    let rgb = core.resampleRGBA(img, sw, sh);
+    let rgb = core.resampleRGBA(toneRGB(img, opts), sw, sh);
     if (opts.palette) rgb = core.ditherRGB(rgb, {
       alg: opts.alg || "floyd-steinberg", palette: opts.palette,
       seed: opts.seed, serpentine: opts.serpentine, strength: opts.strength,
@@ -332,8 +358,9 @@ const ArtCodec = (() => {
       }
       return lines.join("\n");
     }
-    // color: RGB cells
-    const rgb = core.resampleRGBA(img, sw, sh);
+    // color: RGB cells (palette dithered first when requested)
+    let rgb = core.resampleRGBA(toneRGB(img, opts), sw, sh);
+    if (pal) rgb = core.ditherRGB(rgb, { alg: opts.alg || "floyd-steinberg", palette: pal, strength: opts.strength, serpentine: opts.serpentine });
     // penalty scale: a fraction of a cell's total squared magnitude at mid-gray
     const busyPenalty = (opts.busyPenalty == null ? 0.035 : opts.busyPenalty) * N * 3 * 128 * 128;
     for (const sym of lib) if (sym.busy === undefined) sym.busy = sym.ch.codePointAt(0) >= 0x2800 && sym.ch.codePointAt(0) <= 0x28ff || sym.ch === "░" || sym.ch === "▒" || sym.ch === "▓";
@@ -426,7 +453,8 @@ const ArtCodec = (() => {
   // strokes that actually look like them — not just a density ramp.
   function renderShape(img, opts) {
     opts = opts || {};
-    const atlas = opts.atlas ? atlasTable(opts.atlas) : null;
+    const atlasSrc = fontAtlasFor(opts);
+    const atlas = atlasSrc ? atlasTable(atlasSrc) : null;
     const CW = atlas ? atlas.cw : 6, CH = atlas ? atlas.ch : 8;
     const { sw, sh } = gridFor(img, opts.width || 80, CW, CH, opts.aspect, opts.exact);
     const g = prepGray(img, opts, sw, sh);
@@ -531,6 +559,20 @@ const ArtCodec = (() => {
   function textBitmap(text, opts) {
     opts = opts || {};
     const scale = Math.max(1, opts.scale | 0 || 1);
+    const atlas = fontAtlasFor(opts);
+    if (atlas) {
+      const t = atlasTable(atlas), byCh = new Map(t.glyphs.map((g) => [g.ch, g]));
+      const rows = String(text).split(/\r?\n/);
+      const w = Math.max.apply(null, rows.map((r) => Math.max(1, [...r].length * t.cw))), h = rows.length * t.ch;
+      const data = new Float32Array(w * h);
+      rows.forEach((row, ri) => [...row].forEach((ch, ci) => {
+        const g = byCh.get(ch) || byCh.get("?");
+        if (g) for (const i of g.on) data[(ri * t.ch + ((i / t.cw) | 0)) * w + ci * t.cw + (i % t.cw)] = 1;
+      }));
+      let bmp = { data, width: w, height: h };
+      if (scale > 1) { const up = new Float32Array(w * scale * h * scale); for (let y = 0; y < h * scale; y++) for (let x = 0; x < w * scale; x++) up[y * w * scale + x] = data[((y / scale) | 0) * w + ((x / scale) | 0)]; bmp = { data: up, width: w * scale, height: h * scale }; }
+      return bmp;
+    }
     const rows = String(text).split(/\r?\n/);
     const glyphW = 6; // 5 columns + 1 gap
     const w = Math.max.apply(null, rows.map((r) => Math.max(1, r.length * glyphW - 1)));
@@ -563,7 +605,7 @@ const ArtCodec = (() => {
   function renderBanner(text, opts) {
     opts = opts || {};
     const style = opts.style || "block";
-    const bmp = textBitmap(text, { scale: opts.scale });
+    const bmp = textBitmap(text, { scale: opts.scale, font: opts.font, atlas: opts.atlas });
     if (style === "block" || style === "shadow") {
       const on = opts.char || "█", off = " ";
       const shadow = style === "shadow";
@@ -703,7 +745,8 @@ const ArtCodec = (() => {
   // bars, and the 5×7 font for printable ASCII. Unknown glyphs use density.
   function rasterize(text, opts) {
     opts = opts || {};
-    const atlas = opts.atlas ? atlasTable(opts.atlas) : null;
+    const atlasSrc = fontAtlasFor(opts);
+    const atlas = atlasSrc ? atlasTable(atlasSrc) : null;
     const atlasMap = atlas ? new Map(atlas.glyphs.map((g) => [g.ch, g])) : null;
     const scale = Math.max(1, opts.scale | 0 || 1), CW = atlas ? atlas.cw : 6, CH = atlas ? atlas.ch : 12;
     const lines = String(text).replace(/\r/g, "").split("\n");
@@ -1035,7 +1078,7 @@ const ArtCodec = (() => {
     CHARSETS, MODES, MODE_INFO, BANNER_STYLES, QUADRANTS,
     resolveCharset, gridFor, imageFromGray, edgeStrokes,
     renderAscii, renderShape, renderBraille, renderHalfMono, renderQuadrant, renderSextant,
-    renderAnsi, renderSymbols, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, glyphTable, atlasTable,
+    renderAnsi, renderSymbols, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, glyphTable, atlasTable, toneRGB, fontAtlasFor, FONT16,
     textBitmap, renderBanner, render,
     stripAnsi, parseAnsiLine, toHtml, toSvg, xterm256,
     detectKind, decodeBraille, decodeQuadrant, decodeSextant, decodeRamp, decodeAnsi, decode,

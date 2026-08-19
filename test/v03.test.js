@@ -148,7 +148,10 @@ test("CLI: 3d, play --demo → gif, render → png, --theme, --json, --frame", (
   fs.writeFileSync(artFile, "##\n..\n");
   r = run(["render", artFile, "-o", png, "--scale", "1"]);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.strictEqual(io.loadImage(png).width, 12);
+  assert.strictEqual(io.loadImage(png).width, 16); // 2 chars × 8 px (mono 8x16 atlas is the render default)
+  r = run(["render", artFile, "-o", png, "--scale", "1", "--font", "bitmap"]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(io.loadImage(png).width, 12); // --font bitmap keeps the 6x12 cell
   r = run(["demo", "ascii", "--theme", "readme", "--json"]);
   assert.strictEqual(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);

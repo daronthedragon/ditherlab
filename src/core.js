@@ -132,6 +132,62 @@ const DitherCore = (() => {
     return { data: out, width: gray.width, height: gray.height };
   }
 
+  // Auto-levels: stretch so the 1st..99th percentile spans 0..1 (robust to
+  // a few blown or crushed pixels). Photos with haze or murk wake right up.
+  function autoLevels(gray, lo, hi) {
+    lo = lo == null ? 0.01 : lo; hi = hi == null ? 0.99 : hi;
+    const hist = new Uint32Array(256), n = gray.data.length;
+    for (let i = 0; i < n; i++) hist[Math.max(0, Math.min(255, Math.round(gray.data[i] * 255)))]++;
+    let acc = 0, a = 0, b = 255;
+    for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc >= n * lo) { a = i; break; } }
+    acc = 0;
+    for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc >= n * (1 - hi)) { b = i; break; } }
+    if (b - a < 8) return gray; // flat image, nothing to stretch
+    const out = new Float32Array(n), scale = 255 / (b - a);
+    for (let i = 0; i < n; i++) { const v = (gray.data[i] * 255 - a) * scale / 255; out[i] = v < 0 ? 0 : v > 1 ? 1 : v; }
+    return { data: out, width: gray.width, height: gray.height };
+  }
+
+  // Local contrast (CLAHE-lite): tile histogram equalization with clip limit,
+  // bilinearly blended between tile centres, mixed with the original by
+  // `amount` (0 = off, 1 = full). Brings out detail in shadows and skies
+  // without the halos of a global curve.
+  function localContrast(gray, amount, tiles, clip) {
+    amount = amount == null ? 0.5 : Math.max(0, Math.min(1, amount));
+    if (amount === 0) return gray;
+    tiles = tiles || 8; clip = clip || 3;
+    const { width: w, height: h, data } = gray;
+    const tw = Math.ceil(w / tiles), th = Math.ceil(h / tiles);
+    const tx = Math.ceil(w / tw), ty = Math.ceil(h / th);
+    const luts = new Array(tx * ty);
+    for (let j = 0; j < ty; j++) for (let i = 0; i < tx; i++) {
+      const x0 = i * tw, y0 = j * th, x1 = Math.min(w, x0 + tw), y1 = Math.min(h, y0 + th);
+      const hist = new Float32Array(256);
+      let n = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { hist[Math.max(0, Math.min(255, Math.round(data[y * w + x] * 255)))]++; n++; }
+      // clip and redistribute
+      const limit = Math.max(1, (clip * n) / 256);
+      let excess = 0;
+      for (let k = 0; k < 256; k++) if (hist[k] > limit) { excess += hist[k] - limit; hist[k] = limit; }
+      const add = excess / 256;
+      const lut = new Float32Array(256);
+      let cum = 0;
+      for (let k = 0; k < 256; k++) { cum += hist[k] + add; lut[k] = cum / n; }
+      luts[j * tx + i] = lut;
+    }
+    const out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const fy = Math.max(0, Math.min(ty - 1, (y - th / 2) / th)), j0 = Math.floor(fy), j1 = Math.min(ty - 1, j0 + 1), wy = fy - j0;
+      for (let x = 0; x < w; x++) {
+        const fx = Math.max(0, Math.min(tx - 1, (x - tw / 2) / tw)), i0 = Math.floor(fx), i1 = Math.min(tx - 1, i0 + 1), wx = fx - i0;
+        const k = Math.max(0, Math.min(255, Math.round(data[y * w + x] * 255)));
+        const v = (luts[j0 * tx + i0][k] * (1 - wx) + luts[j0 * tx + i1][k] * wx) * (1 - wy) + (luts[j1 * tx + i0][k] * (1 - wx) + luts[j1 * tx + i1][k] * wx) * wy;
+        out[y * w + x] = data[y * w + x] * (1 - amount) + v * amount;
+      }
+    }
+    return { data: out, width: w, height: h };
+  }
+
   // Per-channel Gaussian on RGBA (alpha untouched). Also the "undither" op:
   // a dithered 1-bit image blurred back into the tones that produced it.
   function blurRGBA(img, sigma) {
@@ -749,7 +805,7 @@ const DitherCore = (() => {
   return {
     toGray, adjustGray, resampleGray, resampleRGBA,
     SHAPES, render3d, primitiveSdf, smin,
-    gaussianPlane, blurGray, sharpenGray, blurRGBA,
+    gaussianPlane, blurGray, sharpenGray, blurRGBA, autoLevels, localContrast,
     ditherGray, ditherRGB, bayerMatrix, clusteredDot, blueNoiseMatrix, hilbertD2XY, mulberry32,
     KERNELS, ALGORITHMS, PALETTES, resolvePalette, parseColor, quantizePalette,
     demoImage,

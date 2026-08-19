@@ -234,6 +234,160 @@
         ]
       },
       "example_command": "ditherlab 3d torus --rx 0.9 --ry 0.6 --theme 3d-wire"
+    },
+    {
+      "name": "nfo",
+      "description": "90s BBS / warez NFO: shade blocks ░▒▓█ and box-drawing, high contrast, mono.",
+      "use_when": "release notes with attitude, retro scene aesthetics, anything 'NFO', 'BBS', 'demoscene'",
+      "settings": {
+        "mode": "blocks",
+        "width": 80,
+        "alg": "none",
+        "contrast": 0.3,
+        "charset": "blocks"
+      },
+      "freehand": {
+        "ramp": " ░▒▓█",
+        "strokes": "▄▀█ ▌▐ ░▒▓ and ╔═╗║╚╝ frames; letters built from blocks",
+        "rules": [
+          "headers are block letters with ▄ and ▀ caps — never box-drawing for letters",
+          "shade from ░ at edges to █ at cores; keep one light source",
+          "frame the piece in ═══ double lines; right-align credits"
+        ]
+      },
+      "example_command": "ditherlab text \"RELEASE\" --style shadow --frame double"
+    },
+    {
+      "name": "matrix",
+      "description": "Green-on-black dense ramp, high contrast — terminal rain vibes.",
+      "use_when": "hacker / cyber mood, terminal intros, 'matrix' requests",
+      "settings": {
+        "mode": "color",
+        "width": 100,
+        "palette": "green",
+        "charset": "dense",
+        "contrast": 0.25
+      },
+      "freehand": {
+        "ramp": " .:-=+*#%@",
+        "strokes": "dense glyphs only; columns matter more than rows",
+        "rules": [
+          "one hue (green), vary brightness only",
+          "vertical streaks: repeat glyphs down a column with a bright head",
+          "leave the background pure black"
+        ]
+      },
+      "example_command": "ditherlab color photo.png --theme matrix"
+    },
+    {
+      "name": "cyberpunk",
+      "description": "Magenta/cyan/black palette, symbols mode, hard edges.",
+      "use_when": "synthwave / cyberpunk posters, neon signage, game splash screens",
+      "settings": {
+        "mode": "symbols",
+        "width": 96,
+        "palette": "#0b0014,#ff2bd6,#00e5ff,#ffffff",
+        "alg": "atkinson"
+      },
+      "freehand": {
+        "ramp": " ░▒▓█",
+        "strokes": "blocks and triangles; hard diagonals",
+        "rules": [
+          "three colors plus black — no midtones, dither between neighbors",
+          "rim light in cyan on one side, magenta fill on the other",
+          "grids and horizon lines read as 'neon floor'"
+        ]
+      },
+      "example_command": "ditherlab symbols poster.png --theme cyberpunk"
+    },
+    {
+      "name": "vaporwave",
+      "description": "Pink / teal / lavender pastels, half-block ANSI, soft dither.",
+      "use_when": "aesthetic / vaporwave / pastel requests, album covers, mood boards",
+      "settings": {
+        "mode": "ansi",
+        "width": 90,
+        "palette": "#2b1b3d,#ff71ce,#01cdfe,#05ffa1,#b967ff,#fffb96,#ffffff",
+        "alg": "stucki"
+      },
+      "freehand": {
+        "ramp": " ░▒▓█",
+        "strokes": "horizontal bands, sunset gradients, a grid floor",
+        "rules": [
+          "pastels only; black is a deep purple",
+          "gradients are horizontal dither bands",
+          "statues, palms, and sunsets are the vocabulary"
+        ]
+      },
+      "example_command": "ditherlab ansi sunset.png --theme vaporwave"
+    },
+    {
+      "name": "noir",
+      "description": "High-contrast 1-bit Atkinson braille — film noir, strong shadows.",
+      "use_when": "portraits with drama, moody photos, 'black and white', 'noir', 'high contrast'",
+      "settings": {
+        "mode": "braille",
+        "width": 100,
+        "alg": "atkinson",
+        "contrast": 0.4,
+        "levels": true,
+        "sharpen": 0.4
+      },
+      "freehand": {
+        "ramp": " .:-=+*#%@",
+        "strokes": "big shapes, hard terminators, empty highlights",
+        "rules": [
+          "crush the blacks: anything below mid-gray is ink",
+          "highlights are empty paper; no midtone texture",
+          "one light, usually from the side"
+        ]
+      },
+      "example_command": "ditherlab braille portrait.jpg --theme noir"
+    },
+    {
+      "name": "print",
+      "description": "Light background, sharp black ramp, 72 columns — for paper, PDFs and light-theme docs.",
+      "use_when": "anything that will be read on white: docs sites, printed handouts, light-mode READMEs",
+      "settings": {
+        "mode": "ascii",
+        "width": 72,
+        "alg": "atkinson",
+        "charset": "classic",
+        "paper": true,
+        "contrast": 0.1
+      },
+      "freehand": {
+        "ramp": "@%#*+=-:. ",
+        "strokes": "dark glyphs are ink; the reversed ramp (dense = dark) applies",
+        "rules": [
+          "assume white paper: dense characters are shadows",
+          "leave highlights as spaces",
+          "keep to 72 columns"
+        ]
+      },
+      "example_command": "ditherlab ascii photo.png --theme print"
+    },
+    {
+      "name": "photo-hd",
+      "description": "Best default for photos in a truecolor terminal: symbols mode with auto-levels and a touch of local contrast.",
+      "use_when": "any photograph destined for a terminal, when no other style is asked for",
+      "settings": {
+        "mode": "symbols",
+        "width": 110,
+        "levels": true,
+        "localContrast": 0.3,
+        "sharpen": 0.3
+      },
+      "freehand": {
+        "ramp": " ░▒▓█",
+        "strokes": "blocks, triangles, braille per cell with two colors",
+        "rules": [
+          "auto-levels first, then pick cells",
+          "wide (100+) or it is not worth it",
+          "score it; below 0.85 try braille"
+        ]
+      },
+      "example_command": "ditherlab symbols photo.jpg --theme photo-hd"
     }
   ]
 }
