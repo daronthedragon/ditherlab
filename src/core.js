@@ -345,8 +345,32 @@ const DitherCore = (() => {
    * Returns a gray image whose values are the quantized 0..1 levels.
    * opts: alg, levels, threshold, serpentine, seed, strength (0..1)
    */
+  // ---------------------------------------------------------------- color spaces
+  // sRGB transfer function; LIN[c] is the linear-light value of the 8-bit code c.
+  function srgbToLinear(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  function linearToSrgb(l) { return l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055; }
+  const LIN = new Float32Array(256); for (let i = 0; i < 256; i++) LIN[i] = srgbToLinear(i / 255);
+  // OKLab (Björn Ottosson) from linear RGB 0..1 → [L, a, b]
+  function oklab(r, g, b) {
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const s2 = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s2, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s2, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s2];
+  }
+
   function ditherGray(gray, opts) {
     opts = opts || {};
+    if (opts.linear) {
+      // linear-light dithering: diffuse and threshold in linear space, emit the sRGB-spaced levels
+      const lv = Math.max(2, opts.levels | 0 || 2), st = 1 / (lv - 1);
+      const levelsLin = Array.from({ length: lv }, (_, k) => srgbToLinear(k * st));
+      const lin = { data: Float32Array.from(gray.data, (v) => srgbToLinear(v < 0 ? 0 : v > 1 ? 1 : v)), width: gray.width, height: gray.height };
+      const r = ditherGray(lin, Object.assign({}, opts, { linear: false, _levelsLin: levelsLin, threshold: srgbToLinear(opts.threshold == null ? 0.5 : opts.threshold) }));
+      const out = new Float32Array(r.data.length);
+      for (let i = 0; i < out.length; i++) { const v = r.data[i]; let best = 0, bd = Infinity; for (let k = 0; k < lv; k++) { const d = Math.abs(levelsLin[k] - v); if (d < bd) { bd = d; best = k; } } out[i] = best * st; }
+      return { data: out, width: r.width, height: r.height };
+    }
+    const levelsLin = opts._levelsLin || null;
     const alg = opts.alg || "floyd-steinberg";
     const levels = Math.max(2, opts.levels | 0 || 2);
     const threshold = opts.threshold == null ? 0.5 : opts.threshold;
@@ -357,9 +381,24 @@ const DitherCore = (() => {
     const step = 1 / (levels - 1);
     const out = new Float32Array(w * h);
     const quant = (v) => {
+      if (levelsLin) {
+        if (levels === 2) return v >= threshold ? levelsLin[1] : levelsLin[0];
+        let best = 0, bd = Infinity; for (let k = 0; k < levels; k++) { const d = Math.abs(levelsLin[k] - v); if (d < bd) { bd = d; best = k; } }
+        return levelsLin[best];
+      }
       if (levels === 2) return v >= threshold ? 1 : 0; // two levels honour the threshold
       const q = Math.round(v / step) * step;
       return q < 0 ? 0 : q > 1 ? 1 : q;
+    };
+    // ordered / random dithering with a threshold t in -0.5..0.5: pick the upper neighbouring level when the
+    // fractional position between the two nearest levels exceeds 0.5 - t*strength (exact in any spacing)
+    const quantT = (v, t) => {
+      if (!levelsLin) return quant(v + t * step * strength);
+      v = v < 0 ? 0 : v > 1 ? 1 : v;
+      let k = 0; while (k < levels - 2 && v > levelsLin[k + 1]) k++;
+      const lo = levelsLin[k], hi = levelsLin[k + 1];
+      const f = (v - lo) / (hi - lo);
+      return f >= 0.5 - t * strength ? hi : lo;
     };
 
     if (alg === "none" || strength === 0) {
@@ -369,7 +408,7 @@ const DitherCore = (() => {
     if (alg === "random") {
       const rnd = mulberry32(seed);
       for (let i = 0; i < out.length; i++)
-        out[i] = quant(gray.data[i] + (rnd() - 0.5) * step * strength);
+        out[i] = quantT(gray.data[i], rnd() - 0.5);
       return { data: out, width: w, height: h };
     }
     const matrix = orderedMatrixFor(alg);
@@ -378,7 +417,7 @@ const DitherCore = (() => {
       for (let y = 0; y < h; y++)
         for (let x = 0; x < w; x++) {
           const t = (matrix[y % n][x % n] + 0.5) / n2 - 0.5; // -0.5..0.5
-          out[y * w + x] = quant(gray.data[y * w + x] + t * step * strength);
+          out[y * w + x] = quantT(gray.data[y * w + x], t);
         }
       return { data: out, width: w, height: h };
     }
@@ -539,20 +578,33 @@ const DitherCore = (() => {
     const serpentine = opts.serpentine !== false;
     const seed = opts.seed == null ? 1234 : opts.seed;
     const strength = opts.strength == null ? 1 : Math.max(0, Math.min(1, opts.strength));
-    const pal = resolvePalette(opts.palette || "bw", img);
+    const palSrgb = resolvePalette(opts.palette || "bw", img);
+    const space = opts.space === "oklab" || opts.space === "linear" ? opts.space : opts.linear ? "linear" : "srgb";
+    const linear = space !== "srgb";
+    // working palette: sRGB codes, or linear light scaled to 0..255 so the error-diffusion math is unchanged
+    const pal = linear ? palSrgb.map((c) => [LIN[c[0]] * 255, LIN[c[1]] * 255, LIN[c[2]] * 255]) : palSrgb;
+    const palLab = space === "oklab" ? palSrgb.map((c) => oklab(LIN[c[0]], LIN[c[1]], LIN[c[2]])) : null;
     const w = img.width, h = img.height;
     const buf = new Float32Array(w * h * 3);
     for (let i = 0, p = 0; i < w * h; i++, p += 4) {
       const a = img.data[p + 3] / 255;
-      buf[i * 3] = img.data[p] * a;
-      buf[i * 3 + 1] = img.data[p + 1] * a;
-      buf[i * 3 + 2] = img.data[p + 2] * a;
+      if (linear) { buf[i * 3] = LIN[img.data[p]] * 255 * a; buf[i * 3 + 1] = LIN[img.data[p + 1]] * 255 * a; buf[i * 3 + 2] = LIN[img.data[p + 2]] * 255 * a; }
+      else { buf[i * 3] = img.data[p] * a; buf[i * 3 + 1] = img.data[p + 1] * a; buf[i * 3 + 2] = img.data[p + 2] * a; }
     }
     const nearest = function (r, g, b) {
       let best = 0, bd = Infinity;
+      if (palLab) {
+        const c = oklab(Math.max(0, r) / 255, Math.max(0, g) / 255, Math.max(0, b) / 255);
+        for (let i = 0; i < palLab.length; i++) {
+          const dL = c[0] - palLab[i][0], da = c[1] - palLab[i][1], db = c[2] - palLab[i][2];
+          const d = dL * dL + da * da + db * db;
+          if (d < bd) { bd = d; best = i; }
+        }
+        return best;
+      }
       for (let i = 0; i < pal.length; i++) {
         const dr = r - pal[i][0], dg = g - pal[i][1], db = b - pal[i][2];
-        const d = 2 * dr * dr + 4 * dg * dg + 3 * db * db; // cheap perceptual weights
+        const d = linear ? 0.2126 * dr * dr + 0.7152 * dg * dg + 0.0722 * db * db + 0.25 * (dr * dr + dg * dg + db * db) : 2 * dr * dr + 4 * dg * dg + 3 * db * db;
         if (d < bd) { bd = d; best = i; }
       }
       return best;
@@ -574,7 +626,7 @@ const DitherCore = (() => {
       const pi = nearest(r, g, b);
       indices[y * w + x] = pi;
       const q = (y * w + x) * 4;
-      out[q] = pal[pi][0]; out[q + 1] = pal[pi][1]; out[q + 2] = pal[pi][2]; out[q + 3] = 255;
+      out[q] = palSrgb[pi][0]; out[q + 1] = palSrgb[pi][1]; out[q + 2] = palSrgb[pi][2]; out[q + 3] = 255;
       return pi;
     };
     if (hilbert) {
@@ -592,7 +644,7 @@ const DitherCore = (() => {
         er[head] = buf[j] - pal[pi][0]; eg[head] = buf[j + 1] - pal[pi][1]; eb[head] = buf[j + 2] - pal[pi][2];
         head = (head + 1) % Q;
       }
-      return { data: out, width: w, height: h, indices, palette: pal };
+      return { data: out, width: w, height: h, indices, palette: palSrgb };
     }
     for (let y = 0; y < h; y++) {
       const rev = serpentine && (y & 1) && k;
@@ -622,7 +674,7 @@ const DitherCore = (() => {
         }
       }
     }
-    return { data: out, width: w, height: h, indices, palette: pal };
+    return { data: out, width: w, height: h, indices, palette: palSrgb };
   }
 
   // ---------------------------------------------------------------- image ops
@@ -904,7 +956,7 @@ const DitherCore = (() => {
     gaussianPlane, blurGray, sharpenGray, blurRGBA, autoLevels, localContrast,
     ditherGray, ditherRGB, bayerMatrix, clusteredDot, blueNoiseMatrix, hilbertD2XY, mulberry32,
     KERNELS, ALGORITHMS, PALETTES, resolvePalette, parseColor, quantizePalette,
-    demoImage,
+    demoImage, srgbToLinear, linearToSrgb, oklab, LIN,
   };
 })();
 

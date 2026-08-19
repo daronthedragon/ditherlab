@@ -2,11 +2,11 @@
 
 # ditherlab
 
-**Dithering & ASCII art, both directions: image, video, webcam, 2D scene description, or 3D scene → braille / ASCII / symbol-matched ANSI / animated GIF / asciinema, and art → image again. Built-in PNG + JPEG + GIF decoding, auto-tuned settings, exact-font glyph matching, a self-scoring loop, and real pixels in terminals that can show them (kitty / iTerm2 / sixel). Local web UI, CLI, MCP server, and an agent skill with themes, exemplars, and references. Zero dependencies — really: photos and GIFs need no ffmpeg.**
+**Dithering & ASCII art, both directions: image, video, webcam, 2D scene description, 3D scene, Mermaid flowchart, table, tree, or FIGlet banner → braille / ASCII / symbol-matched ANSI / animated GIF / asciinema, and art → image again. Built-in PNG + JPEG + GIF decoding, auto-tuned settings, exact-font glyph matching, a self-scoring loop, and real pixels in terminals that can show them (kitty / iTerm2 / sixel). Local web UI, CLI, MCP server, and an agent skill with themes, exemplars, and references. Zero dependencies — really: photos and GIFs need no ffmpeg.**
 
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blueviolet)](package.json)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/tests-74%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-84%20passing-brightgreen)](#development)
 [![Showcase](https://img.shields.io/badge/showcase-every%20theme%20%26%20mode-ff8fc8)](https://daronthedragon.github.io/ditherlab/web/showcase.html)
 [![Live](https://img.shields.io/badge/web%20UI-live-7ee0b4)](https://daronthedragon.github.io/ditherlab/web/)
 [![MCP](https://img.shields.io/badge/MCP-server-8a7bff)](#agents-cli-mcp-skill-themes)
@@ -161,7 +161,13 @@ PNG, **JPEG (baseline + progressive, EXIF-rotated)**, **GIF (every frame: dispos
 | `ditherlab decode <art.txt> -o out.png` | ASCII / braille / quadrant / sextant / ANSI art → image (auto-detects; stdin works) |
 | `ditherlab render <art.txt> -o art.png` | a *picture of the art* (glyphs rasterized); `.gif` for form-feed-separated flipbooks |
 | `ditherlab undither <img> -o out.png` | blur a dithered image back into the tones that produced it (`--radius`) |
-| `ditherlab text "MSG"` | banner: 5×7 bitmap by default, `--font mono` for real 8×16 glyphs with lowercase (`--style block\|shadow\|half\|braille\|quadrant`, `--scale N`) |
+| `ditherlab text "MSG"` | banner: 5×7 bitmap by default, `--font mono` for real 8×16 glyphs with lowercase (`--style block\|shadow\|half\|braille\|quadrant`, `--scale N`), `--font slant` for FIGlet |
+| `ditherlab figlet "MSG"` | **real FIGlet**: 15 classic fonts bundled (standard, slant, small, big, banner, shadow, script, mini, block, lean, digital, bubble…), full smushing — output matches figlet; `-f any.flf` loads more, `--list`, `--width`, `--center` |
+| `ditherlab diagram <src>` | **flowchart → text**: Mermaid subset (`graph TD; A[Start] --> B{Ok?}; B -->\|yes\| C`) or `a -> b: label` lines — layered layout, orthogonal box-drawing edges with correct junctions, loops, labels; `--style rounded\|double\|heavy\|ascii`, `--dir LR`, `-o flow.png` |
+| `ditherlab table <src>` | box-drawing table from markdown / CSV / TSV / JSON; numbers right-align, CJK/emoji measured, `--max-width` wraps; `--style markdown\|minimal` too |
+| `ditherlab tree <src>` | `├──` tree from indented text, JSON, or a directory (`--depth`) |
+| `ditherlab box "text"` | boxed note: `--title --style --align --shape rect\|round\|stadium\|diamond` |
+| `ditherlab lint <art>` | **check text art**: tabs, BOM, zero-width and double-width chars, ragged frames, box-drawing junctions that don't connect; `--fix [--pad --junctions]` repairs, `--ascii`/`--unicode` convert line styles, `--strict` |
 | `ditherlab tui <img>` | interactive terminal explorer — keys cycle mode, width, algorithm, tone, palette, theme; prints the command on quit |
 | `ditherlab side a.txt b.txt` | join arts side by side with optional titles (before/after) |
 | `ditherlab demo [mode]` | render the built-in test scene, no image needed |
@@ -191,7 +197,36 @@ Text art is a fallback; many terminals display real images. `ditherlab term` ask
 
 Classic ANSI art from the BBS era (`.ans` / `.nfo`) is CP437, not UTF-8: `decode`, `render`, `score` and `side` read it transparently (SAUCE trailer stripped), so `ditherlab render old.ans -o old.png` gives you a faithful picture of a 1994 file. Wide characters (CJK, emoji) are measured correctly in `frame` and `side`.
 
+## Structured text: flowcharts, tables, trees, banners
+
+Hand-aligning arrows is where text art goes to die. `diagram` takes the Mermaid flowchart syntax you already write (or bare `a -> b: label` lines) and lays it out: longest-path layering, barycenter crossing reduction, orthogonal edges on tracks with real `├ ┬ ┼` junctions, arrowheads, dotted/thick variants, loop-backs beside the main port. `--style ascii` keeps it to `+-|` for mails and unknown fonts, and `lint --unicode` upgrades such art back to box-drawing. Junction correctness is tested: every rendered chart must pass the linter with zero connectivity warnings.
+
+```
+            ╭──────╮
+╭──────╮ ╭─▶│ Test │─╮  ╱────────╲
+│      │ │  ╰──────╯ │ │          │ yes ╭──────╮
+│ Edit │─╯           ╰▶<  Green?  >────▶│ Ship │
+│      │◀──────────────│          │     ╰──────╯
+╰──────╯ no             ╲────────╱
+```
+
+<sub>`ditherlab diagram "graph LR; A[Edit] --> B[Test]; B --> C{Green?}; C -->|yes| D[Ship]; C -->|no| A" --style rounded` — the loop returns beside the Edit box, the labels sit on their stubs.</sub>
+
+`table` reads markdown (alignment row honoured), CSV/TSV (quoted fields), or JSON, right-aligns numbers by itself and measures wide characters so borders stay straight; `tree` turns indentation, JSON, or a real directory into `├──` art; `box` wraps text with titles and shapes; and `figlet` is a complete FIGlet engine — .flf parser, all five smushing rule classes plus universal smushing, kerning, RTL fonts, zipped fonts, word wrap and centering — verified glyph-for-glyph against figlet across 90 golden renders and all 15 bundled fonts (BSD license, `LICENSES/FIGLET.txt`).
+
+```
+       ___ __  __              __      __
+  ____/ (_) /_/ /_  ___  _____/ /___ _/ /_
+ / __  / / __/ __ \/ _ \/ ___/ / __ `/ __ \
+/ /_/ / / /_/ / / /  __/ /  / / /_/ / /_/ /
+\__,_/_/\__/_/ /_/\___/_/  /_/\__,_/_.___/
+```
+
+`lint` is the reviewer: it catches the misaligned frame *before* you paste it — tabs, BOM, zero-width characters, double-width characters (the classic "lined up in my editor, broken in the terminal"), rows that miss the right border, and any box-drawing character whose arms point at nothing or at a glyph that doesn't connect back — each with the exact character to use instead. `--fix` applies the safe repairs and is idempotent.
+
 ## Tone: auto-levels and local contrast
+
+Dithering normally happens on sRGB code values — like everything else in terminals — but `--linear` moves the math into linear light: a 50% gray then dithers to ~21% white pixels (its true luminance) instead of 50%, gradients stop drifting bright, and multi-level output still lands on the sRGB-spaced levels the destination expects. `--oklab` goes further for palette work: candidate colors are compared in OKLab, so `-p gb` maps a dark desaturated blue to the dark green, not to whichever channel-distance happens to be smaller, while error diffusion stays in linear RGB. Both are exact in the ordered-dither path too (the threshold acts on the fractional position between the two nearest levels).
 
 Dithering is only as good as the tones it is fed. `--levels` stretches the 1st–99th percentile to full range (hazy skies and murky interiors come alive; measured +0.02 on the structural score for a foggy 4K wallpaper); `--clahe 0.4` is a CLAHE-lite local-contrast pass (tiled histogram equalization with a clip limit, bilinearly blended) for detail hiding in shadows. `auto` tries `--levels` on its winner as a second stage. Both are sliders in the web UI.
 
@@ -339,7 +374,7 @@ Round-tripping is tested: encode → decode → encode reproduces the identical 
 Three ways in, one core:
 
 - **CLI** — everything above; `--json` returns `{text, cols, rows, mode, command}`.
-- **MCP server** — `claude mcp add ditherlab -- node /path/to/ditherlab/src/mcp.js` (or any MCP client). 14 tools: `render_text_art`, `render_3d` (primitives, CSG scenes, extruded text), `draw_scene`, `auto_tune`, `score_art`, `banner`, `gallery`, `decode_art` (returns the image inline), `render_art_image`, `dither_image`, `list_themes`, `save_theme`, `info` — and resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`, `ditherlab://skill`. Zero-dependency JSON-RPC over stdio.
+- **MCP server** — `claude mcp add ditherlab -- node /path/to/ditherlab/src/mcp.js` (or any MCP client). 20 tools: `render_text_art`, `render_3d` (primitives, CSG scenes, extruded text), `draw_scene`, `auto_tune`, `score_art`, `banner`, `gallery`, `figlet`, `diagram` (Mermaid → text), `table`, `tree`, `box`, `lint_art` (check/fix/convert pasted art), `decode_art` (returns the image inline), `render_art_image`, `dither_image`, `list_themes`, `save_theme`, `info` — and resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`, `ditherlab://skill`. Zero-dependency JSON-RPC over stdio.
 - **Skill** — `skill/SKILL.md` + `skill/references/` teach an agent *when* to use the tool, *how* to pick mode/width per medium, how to compute 3D and geometry into pixels before encoding, and how to hand-draw with measured technique when a diagram is the right answer:
   - `references/ascii-fundamentals.md` — the 1:2 cell, measured glyph densities, stroke vocabulary, Unicode families, medium limits
   - `references/3d-and-shading.md` — `ditherlab 3d`, the ten-line PGM compute-first method, isometric/perspective, shading order, materials
@@ -374,7 +409,7 @@ The skill ships with an eval (`skill/eval.json`, runnable with [skillsmith](http
 npm test
 ```
 
-74 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
+84 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
 conservation, Bayer and blue-noise matrix properties, Hilbert coverage,
 palette purity, auto-palette bounds), exact braille / quadrant / sextant and
 PNG round-trips, ANSI encode/decode fidelity, HTML/SVG export, GIF LZW verified
@@ -384,7 +419,7 @@ library and matcher, auto-levels and local contrast, the 8×16 atlas and mono
 banners, 3D renderer geometry and CSG, scene DSL parsing
 and placement, distance fields, tuner ordering, glyph atlases, gallery
 integrity, shape-mode behaviour, theme resolution, the MCP handler and
-resources, hand-built BMP fixtures, the GIF decoder (own frames exact, hand-built disposal/transparency/interlace fixtures), the sixel encoder against its decoder, kitty/iTerm2 framing and terminal detection, CP437 and SAUCE handling, wide-character widths, CLI end-to-end. Unit tests run on Ubuntu and Windows in CI.
+resources, hand-built BMP fixtures, the GIF decoder (own frames exact, hand-built disposal/transparency/interlace fixtures), the sixel encoder against its decoder, kitty/iTerm2 framing and terminal detection, CP437 and SAUCE handling, wide-character widths, the FIGlet engine against 90 pyfiglet golden renders (plus parser edge cases: code-tagged glyphs, RTL, zipped fonts, layout fallbacks), diagram layout invariants (no overlapping boxes, every label placed, arrowheads present, zero unconnected junctions across 6 graphs × 4 directions × 5 styles), tables/trees/boxes, the art linter (detects, fixes idempotently, converts), linear-light + OKLab dithering (measured densities), procedural box-drawing rasterization, CLI end-to-end. Unit tests run on Ubuntu and Windows in CI.
 `web/qa.html` drives every control of the UI in a real browser; `tools/qa.js`
 runs it unattended over the DevTools protocol (Node's built-in WebSocket, no
 dependencies) against headless Chrome/Edge and fails on any error — CI runs it
@@ -394,7 +429,7 @@ Pages rebuilds the showcase and docs from real renders on deploy.
 
 Layout: `src/core.js` (tone pipeline, 18 dither algorithms, palettes, filters,
 SDF 3D renderer), `src/artcodec.js` (encoders, decoders, shape matcher,
-rasterizer, exporters), `src/gif.js` (GIF89a encoder + decoder), `src/symbols.js` (symbol
+rasterizer, exporters), `src/gif.js` (GIF89a encoder + decoder), `src/figlet.js` (FIGfont parser + smushing renderer), `src/figfonts.js` (15 bundled fonts), `src/diagram.js` (flowchart layout + tables/trees/boxes on a junction-aware canvas), `src/lint.js` (art linter, fixer, ASCII⇄Unicode), `src/symbols.js` (symbol
 library + matcher), `src/scene.js` (2D DSL + 3D scene parser + distance
 fields), `src/tune.js` (auto-tune scoring and search) are pure and shared
 verbatim by the browser and Node; `src/jpeg.js` is the JPEG decoder, `src/term.js` the sixel / kitty / iTerm2 encoders and terminal detection. `src/imageio.js` is Node-only file I/O (PNG

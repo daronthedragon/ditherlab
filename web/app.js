@@ -448,6 +448,42 @@
   $("use3d").addEventListener("click", () => { if (last3d) { stopMotion(); setImage(last3d, "3d " + $("shape3d").value); document.querySelector('#tabs button[data-tab="art"]').click(); } });
   $("copy3d").addEventListener("click", () => copyText(codec.stripAnsi($("art3d").textContent), $("copy3d")));
 
+  // ------------------------------------------------ diagram / table / tree / box / lint
+  const DG_EXAMPLES = {
+    flow: "graph TD\n  A[Start] --> B{Logged in?}\n  B -->|yes| C[Dashboard]\n  B -->|no| D[Login form]\n  D --> E[Submit]\n  E --> B\n  C --> F((Done))",
+    table: "| Mode | Detail | Color |\n|---|---:|:-:|\n| braille | 8 px/char | no |\n| symbols | 32 px/char | fg+bg |\n| ansi | 2 px/char | yes |",
+    tree: "ditherlab\n  src\n    core.js\n    artcodec.js\n    diagram.js\n  web\n    app.js\n  skill\n    SKILL.md",
+    box: "Text in a box.\nEvery row measured\nwith wide-char widths: 日本語 ✓",
+    lint: "+------+\n| hello  |\n+-----+\n   v\n  done",
+  };
+  let lastDg = "";
+  function renderDiagram() {
+    const kind = $("dgKind").value, style = $("dgStyle").value, src = $("dgSrc").value;
+    $("dgDirRow").style.display = kind === "flow" ? "" : "none";
+    $("dgTitleRow").style.display = kind === "table" || kind === "box" ? "" : "none";
+    $("dgFix").style.display = kind === "lint" ? "" : "none";
+    $("dgAscii").style.display = kind === "lint" ? "" : "none";
+    try {
+      let out, info;
+      if (kind === "flow") { out = Diagram.render(src, { style: style === "markdown" || style === "minimal" ? "single" : style, direction: $("dgDir").value || undefined }); info = "<code>ditherlab diagram flow.txt --style " + style + ($("dgDir").value ? " --dir " + $("dgDir").value : "") + "</code> · Mermaid flowchart subset or <code>a -> b: label</code> lines"; }
+      else if (kind === "table") { out = Diagram.table(src, { style, title: $("dgTitle").value || undefined }); info = "<code>ditherlab table data.csv --style " + style + "</code> · markdown, CSV/TSV or JSON in"; }
+      else if (kind === "tree") { out = Diagram.tree(src, { style: style === "markdown" || style === "minimal" ? "single" : style }); info = "<code>ditherlab tree list.txt</code> · indented text, JSON, or a directory on the CLI"; }
+      else if (kind === "box") { out = Diagram.box(src, { style: style === "markdown" || style === "minimal" ? "single" : style, title: $("dgTitle").value || undefined }); info = "<code>ditherlab box \"…\" --style " + style + "</code>"; }
+      else { const r = Lint.lint(src); out = Lint.format(r, "pasted art"); info = r.counts.error + " error(s), " + r.counts.warning + " warning(s) · <code>ditherlab lint art.txt</code>; fix applies the safe repairs; ⇄ ascii converts line styles"; }
+      lastDg = out; $("dgArt").textContent = out; $("dgInfo").innerHTML = info;
+    } catch (e) { $("dgArt").textContent = "error: " + e.message; $("dgInfo").textContent = ""; }
+  }
+  $("dgSrc").value = DG_EXAMPLES.flow;
+  $("dgKind").addEventListener("change", () => { $("dgSrc").value = DG_EXAMPLES[$("dgKind").value]; renderDiagram(); });
+  for (const id of ["dgStyle", "dgDir", "dgTitle"]) $(id).addEventListener("input", renderDiagram);
+  let dgPending = null;
+  $("dgSrc").addEventListener("input", () => { clearTimeout(dgPending); dgPending = setTimeout(renderDiagram, 150); });
+  $("dgFix").addEventListener("click", () => { const f = Lint.fix($("dgSrc").value, { pad: true, junctions: true }); $("dgSrc").value = f.text; renderDiagram(); toast(f.applied.length ? f.applied.join("; ") : "nothing to fix"); });
+  $("dgAscii").addEventListener("click", () => { const s = $("dgSrc").value; $("dgSrc").value = /[─│┌┐└┘├┤┬┴┼═║╔╗╚╝╭╮╰╯━┃]/.test(s) ? Lint.toAscii(s) : Lint.toUnicode(s); renderDiagram(); });
+  $("dgCopy").addEventListener("click", () => copyText(lastDg, $("dgCopy")));
+  $("dgUse").addEventListener("click", () => { if (!lastDg) return; const img = codec.rasterize(lastDg, { scale: 2, font: "mono" }); stopMotion(); setImage(img, $("dgKind").value); document.querySelector('#tabs button[data-tab="art"]').click(); });
+  renderDiagram();
+
   // ------------------------------------------------ tabs
   for (const btn of document.querySelectorAll("#tabs button")) {
     btn.addEventListener("click", () => {
@@ -750,11 +786,18 @@
   $("reencodeBtn").addEventListener("click", () => { if (decoded) { stopMotion(); setImage(decoded, "decoded art"); document.querySelector('#tabs button[data-tab="art"]').click(); } });
 
   // ------------------------------------------------ banner (bitmap font, or any browser font → current mode)
+  if (typeof Figlet !== "undefined") for (const n of Figlet.names()) { const o = document.createElement("option"); o.value = "figlet:" + n; o.textContent = n; $("figletFonts").appendChild(o); }
   function renderBanner() {
     const text = $("bannerText").value || " ", font = $("bannerFont").value, bitmap = font === "bitmap";
+    const fig = font.startsWith("figlet:") ? font.slice(7) : null;
     $("bannerStyleRow").style.display = bitmap || font === "mono" ? "" : "none";
     $("bannerCharRow").style.display = bitmap || font === "mono" ? "" : "none";
     try {
+      if (fig) {
+        $("banner").textContent = Figlet.render(text, Figlet.font(fig), { width: 0 });
+        $("bannerInfo").innerHTML = "FIGlet " + fig + " (" + Figlet.font(fig).height + " rows, full smushing) · <code>ditherlab figlet " + escapeHtml(JSON.stringify(text)) + " -f " + fig + "</code>";
+        return;
+      }
       if (bitmap || font === "mono") {
         $("banner").textContent = finish(codec.renderBanner(text, { style: $("bannerStyle").value, scale: Number($("bannerScale").value) || 1, char: $("bannerChar").value || "█", font: font === "mono" ? "mono" : undefined }));
         $("bannerInfo").innerHTML = (font === "mono" ? "8×16 mono atlas" : "5×7 bitmap font") + " · <code>ditherlab text " + escapeHtml(JSON.stringify(text)) + ($("bannerStyle").value !== "block" ? " --style " + $("bannerStyle").value : "") + (font === "mono" ? " --font mono" : "") + "</code>";
@@ -861,7 +904,7 @@
   }
 
   // ------------------------------------------------ go
-  window.__ditherlab = { render, renderImage, renderBanner, doDecode, renderCompare, render3d, renderThemes, renderScene, fontAtlas, state: S, applyPreset, artOpts, cliCommand, core, codec, scene: Scene, tune: Tune, setImage, themesReady: () => themesReady };
+  window.__ditherlab = { render, renderImage, renderBanner, doDecode, renderCompare, render3d, renderThemes, renderScene, renderDiagram, fontAtlas, state: S, applyPreset, artOpts, cliCommand, core, codec, scene: Scene, tune: Tune, diagram: Diagram, lint: Lint, figlet: Figlet, setImage, themesReady: () => themesReady };
   decodeState();
   syncAll();
   $("art").style.fontSize = $("zoom").value + "px";

@@ -3,6 +3,31 @@
 All notable changes. Versions are tags on `main`; every entry was verified by
 `node --test`, the browser QA, and (from 0.7) `tools/packcheck.js` in CI.
 
+## 0.9.0
+- **FIGlet engine** (`figlet`, `text --font slant`): full .flf parser (code-tagged
+  glyphs, zipped fonts, RTL) and renderer with all smushing rule classes, kerning,
+  word wrap, centering — verified glyph-for-glyph against figlet/pyfiglet on 90
+  golden renders; 15 classic fonts bundled (BSD, LICENSES/FIGLET.txt).
+- **Diagram engine** (`diagram`): Mermaid flowchart subset (shapes, labels,
+  dotted/thick, fan-in/out, loops) or `a -> b: label` lines → layered layout,
+  barycenter ordering, orthogonal edges on tracks with correct box-drawing
+  junctions and arrowheads; TB/LR/BT/RL; single/rounded/double/heavy/ascii.
+  Tested invariant: every render lints with zero connectivity warnings.
+- `table` (markdown/CSV/TSV/JSON; auto right-aligned numbers, wide-char-safe,
+  cell wrapping, markdown/minimal styles), `tree` (text/JSON/directories),
+  `box` (titles, shapes).
+- **Art linter** (`lint`, MCP `lint_art`): tabs, BOM/CRLF, zero-width and
+  double-width chars, ragged frames, junctions that do not connect, dangling
+  corners — with exact suggested characters; `--fix` (idempotent) + `--pad`
+  + `--junctions`; `--ascii` ⇄ `--unicode` conversion.
+- **Perceptual color**: `--linear` dithers in linear light (mid-gray → ~21% ink,
+  its true luminance; exact in ordered dithers via fractional thresholds),
+  `--oklab` matches palette colors in OKLab.
+- Rasterizer draws box-drawing/arrows/diagonals procedurally — diagram PNGs are
+  crisp at any cell size. Web UI: Diagram tab (flow/table/tree/box/lint with
+  fix + ⇄ ascii), FIGlet fonts in Banner. MCP: 6 new tools + figlet-fonts
+  resource. Skill: references/diagrams.md. 84 tests.
+
 ## 0.8.0
 - **Terminal graphics**: `ditherlab show` draws the real (optionally dithered) image
   in terminals that support it — kitty graphics protocol, iTerm2 inline images,

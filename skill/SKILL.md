@@ -9,9 +9,13 @@ description: >
   dithering, a pixel/retro look, a spinning/3D terminal piece, converting an
   image, video, or webcam to text, an animated text GIF, identifying or
   decoding pasted art, or "make it look like <style>" — even if they only
-  say "draw X in the terminal" or "make it look retro". Stays active across
-  turns once triggered. Do NOT use for flowcharts, tables, or box-drawing UI
-  layouts — draw those by hand (references/freehand.md helps).
+  say "draw X in the terminal" or "make it look retro". Also use for
+  flowcharts, pipelines, and architecture diagrams in text (Mermaid in, box
+  drawing out), box-drawing tables, directory/outline trees, boxed notes,
+  FIGlet banners, and for checking or repairing any hand-drawn text art
+  (`ditherlab lint`). Stays active across turns once triggered. Do NOT use
+  for box-drawing UI mockups of whole screens — draw those by hand
+  (references/freehand.md helps), then lint them.
 license: MIT
 ---
 
@@ -34,11 +38,12 @@ the user says "stop ascii-art" or "normal mode".
 `ditherlab --help`. Not on PATH? `node <clone>/bin/ditherlab.js`, or clone
 https://github.com/daronthedragon/ditherlab (zero deps, Node 18+, `npm link`).
 MCP instead of shell: `claude mcp add ditherlab -- node <clone>/src/mcp.js`
-→ tools `render_text_art render_3d draw_scene auto_tune banner gallery
-decode_art render_art_image dither_image list_themes save_theme info`, plus
-resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`. PNG, JPEG (baseline
-+ progressive), BMP, PGM/PPM decode with zero dependencies; ffmpeg on PATH
-adds WebP/GIF/TIFF and video.
+→ tools `render_text_art render_3d draw_scene auto_tune banner figlet
+diagram table tree box lint_art gallery decode_art render_art_image
+dither_image list_themes save_theme info`, plus
+resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`,
+`ditherlab://figlet-fonts`. PNG, JPEG (baseline + progressive), GIF, BMP,
+PGM/PPM decode with zero dependencies; ffmpeg on PATH adds WebP/TIFF and video.
 
 ## Procedure
 
@@ -57,10 +62,15 @@ Run every time, in order. Stop at the first step that resolves the task.
    -w 70` searches ~100 settings, scores each by how much structure survives,
    and prints the best art plus its command. Paste output verbatim. Add
    `--save-theme <name> --use-when "…"` when the result is worth keeping.
-3. **Banner text**: `ditherlab text "SHIP IT"` (`--style block|shadow|half|
-   braille|quadrant`, `--frame round --title …`). Lowercase or a real
-   typeface look: `--font mono` (8×16 glyphs; pair with `--style half` or
-   `braille` to keep it short). Never hand-type block letters.
+3. **Banner text**: classic FIGlet look (READMEs, CLI headers, MOTDs):
+   `ditherlab figlet "ship it" -f slant` (`--list` shows the 15 bundled
+   fonts — standard slant small big banner shadow script mini block lean
+   digital bubble term smslant smscript; `-f path.flf` loads any FIGlet
+   font; `--width 80 --center` wraps/centers). Pixel-font banner:
+   `ditherlab text "SHIP IT"` (`--style block|shadow|half|braille|quadrant`,
+   `--frame round --title …`); lowercase / a real typeface look: `--font
+   mono` (8×16 glyphs; pair with `--style half` or `braille` to keep it
+   short). Never hand-type block letters or FIGlet letters.
 4. **3D / spinning / "donut" / 3D logo**: `ditherlab 3d torus --rx 0.9
    --ry 0.6 -w 70 --mode braille`; `--spin --frames 24 -o spin.gif`
    animates; `--mode shape` sketches; `ditherlab 3d --text "GO" --ry 0.4`
@@ -93,7 +103,27 @@ Run every time, in order. Stop at the first step that resolves the task.
    keys cycle mode/width/algorithm/tone/palette/theme live; `e` prints the
    equivalent command, `q` quits and prints it. `ditherlab side a.txt b.txt
    --titles "before|after"` joins two arts for comparison.
-10. **Nothing to hand**: `ditherlab demo [mode]`.
+10. **Flowchart, pipeline, state machine, architecture sketch**: write it
+    as Mermaid (`graph TD` / `LR`, `A[Start] --> B{Ok?}`, `B -->|yes| C`,
+    shapes `[]` `()` `{}` `([])` `(( ))`, `-.->` `==>` `<-->`, `&`
+    fan-out) or as plain `a -> b: label` lines, then `ditherlab diagram
+    flow.mmd [--style rounded|double|heavy|ascii] [--dir LR]`. The layout
+    is layered with orthogonal edges, proper junctions, arrowheads, labels,
+    and loops; `--style ascii` when the destination font is unknown. Never
+    hand-route arrows for more than three boxes (references/diagrams.md).
+11. **Table, tree, boxed note**: `ditherlab table data.csv|t.md|data.json
+    [--style rounded|double|markdown|minimal]` (numbers right-align, wide
+    characters are measured, `--max-width` wraps cells); `ditherlab tree
+    outline.txt|dir|data.json` (`├──` / `└──`); `ditherlab box "text"
+    --title … --style … --align center`.
+12. **Before shipping anything hand-drawn or pasted**: `ditherlab lint
+    art.txt` — tabs, trailing space, BOM, zero-width and double-width
+    characters, ragged framed rows, box-drawing junctions that do not
+    connect. `--fix` applies the safe repairs (`--pad` equalizes widths,
+    `--junctions` recomputes corners/tees); `--unicode` / `--ascii`
+    convert line art between `+-|` and box-drawing characters. Exit code
+    1 means fix it before pasting.
+13. **Nothing to hand**: `ditherlab demo [mode]`.
 
 ## Picking mode and width
 
@@ -110,6 +140,9 @@ Run every time, in order. Stop at the first step that resolves the task.
 | Terminal recording / README embed | `play … -o out.cast` (asciinema) or `-o out.gif` | 60–100 |
 | Subject from description | `draw` (2D scene) or `3d --scene/--text` → any mode | 50–90 |
 | Tiny icon / mascot | `gallery <name>` exemplar, adapted | ≤ 12 |
+| Flowchart / pipeline / states | `diagram` (Mermaid or `a -> b`), `--style ascii` for plain text | ≤ 100 |
+| Table / tree / boxed note | `table` / `tree` / `box`; `--style markdown` for GitHub-rendered docs | ≤ 100 |
+| CLI / README header | `figlet -f slant|small|standard`; `text --font mono` for pixel style | ≤ 80 |
 
 Logos and icons: `--trim` drops uniform padding, `--bg #fff` composites
 transparency over the page color before rendering. Older terminals and CI
@@ -122,14 +155,20 @@ photos (auto-levels), `--clahe 0.4` for detail hidden in shadows/skies,
 crisp; `--invert` tones backwards; `--paper` light background; `-a atkinson`
 sparse/clean, `-a bayer4` retro, `-a bluenoise` grain without pattern;
 `--strength 0.5` calms a busy dither; `--frame round --title` when the art
-sits in prose. Read `references/ascii-fundamentals.md` before any hand
+sits in prose; `--linear` (gamma-correct: mid-gray comes out ~21% ink, the
+true luminance, instead of 50%) when tones look too dark or too bright;
+`--oklab` for palette work (`-p gb|cga|auto:N`) so colors map by perceived
+distance. Read `references/ascii-fundamentals.md` before any hand
 adjustment; `references/3d-and-shading.md` for light and form.
 
 ## Rules
 
 - Never present hand-typed art as tool output. Anything beyond a 4-line
   doodle is produced by a ditherlab command shown in the transcript, or is
-  explicitly labeled hand-drawn and follows references/freehand.md.
+  explicitly labeled hand-drawn, follows references/freehand.md, and passed
+  `ditherlab lint` (exit 0) before it was pasted.
+- Flowcharts, tables, trees and banners come from `diagram`, `table`,
+  `tree`, `figlet` — not from hand-aligned characters.
 - Paste tool output verbatim; never retouch characters.
 - Look at the result before sending, and measure it: `ditherlab score art.txt
   image.png` (or MCP `score_art`) returns 0..1 structure preserved — below
@@ -177,6 +216,9 @@ $ ditherlab 3d sphere -w 46 --theme readme
   defaults, style-by-name workflow.
 - `references/terminal-graphics.md` — `term`/`show`: kitty, iTerm2, sixel
   protocols, when pixels beat characters, reading CP437 ANSI art.
+- `references/diagrams.md` — `diagram`: the Mermaid subset and `a -> b`
+  syntax, styles, directions, how layout and routing work, what to do when
+  a chart is too wide; `table`, `tree`, `box`, `figlet`, `lint`.
 - `gallery.json` (`ditherlab gallery`) — 30 exemplars with proportion/stroke
   notes: animals, objects, symbols, UI sets, shaded sphere, isometric cube.
 - `scenes`: `ditherlab draw --example …` — five worked scene files to copy.
@@ -185,7 +227,8 @@ $ ditherlab 3d sphere -w 46 --theme readme
 
 Every piece of art in a reply is preceded by the ditherlab command (or MCP
 call) that produced it — `auto` when settings were uncertain, `draw`/`3d`
-when the subject had no image — or is labeled hand-drawn with the gallery
-piece / theme / reference it followed; doubtful results show a `score`;
-pasted art gets a `decode`; a liked look ends in `theme save`. The eval
-counts exactly this.
+when the subject had no image, `diagram`/`table`/`tree`/`figlet` for
+structured text — or is labeled hand-drawn with the gallery piece / theme /
+reference it followed and a `lint` result; doubtful results show a
+`score`; pasted art gets a `decode`; a liked look ends in `theme save`.
+The eval counts exactly this.

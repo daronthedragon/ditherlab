@@ -69,11 +69,14 @@ const ArtCodec = (() => {
     return core.resampleGray(g, sw, sh);
   }
 
+  // color space for palette work: --oklab (perceptual nearest + linear diffusion) | --linear | default sRGB codes
+  function colorSpace(opts) { return opts.oklab ? "oklab" : opts.linear ? "linear" : "srgb"; }
+
   function ditherOpts(opts, levels) {
     return {
       alg: opts.alg || "floyd-steinberg", levels,
       threshold: opts.threshold, seed: opts.seed, serpentine: opts.serpentine,
-      strength: opts.strength,
+      strength: opts.strength, linear: !!(opts.linear || opts.oklab),
     };
   }
 
@@ -264,7 +267,7 @@ const ArtCodec = (() => {
     let rgb = core.resampleRGBA(toneRGB(img, opts), sw, sh);
     if (opts.palette) rgb = core.ditherRGB(rgb, {
       alg: opts.alg || "floyd-steinberg", palette: opts.palette,
-      seed: opts.seed, serpentine: opts.serpentine, strength: opts.strength,
+      seed: opts.seed, serpentine: opts.serpentine, strength: opts.strength, space: colorSpace(opts),
     });
     return rgb;
   }
@@ -360,7 +363,7 @@ const ArtCodec = (() => {
     }
     // color: RGB cells (palette dithered first when requested)
     let rgb = core.resampleRGBA(toneRGB(img, opts), sw, sh);
-    if (pal) rgb = core.ditherRGB(rgb, { alg: opts.alg || "floyd-steinberg", palette: pal, strength: opts.strength, serpentine: opts.serpentine });
+    if (pal) rgb = core.ditherRGB(rgb, { alg: opts.alg || "floyd-steinberg", palette: pal, strength: opts.strength, serpentine: opts.serpentine, space: colorSpace(opts) });
     // penalty scale: a fraction of a cell's total squared magnitude at mid-gray
     const busyPenalty = (opts.busyPenalty == null ? 0.035 : opts.busyPenalty) * N * 3 * 128 * 128;
     for (const sym of lib) if (sym.busy === undefined) sym.busy = sym.ch.codePointAt(0) >= 0x2800 && sym.ch.codePointAt(0) <= 0x28ff || sym.ch === "░" || sym.ch === "▒" || sym.ch === "▓";
@@ -780,6 +783,74 @@ const ArtCodec = (() => {
   // Text art → RGBA pixels, 6×12 px per cell (×scale). Every character family
   // this tool emits renders faithfully: braille dots, block elements, shades,
   // bars, and the 5×7 font for printable ASCII. Unknown glyphs use density.
+  // ---- procedural box-drawing / arrow glyphs for the rasterizer (crisp at any cell size, no font needed)
+  // arms: U R D L as 0 none | 1 light | 2 heavy | 3 double; flags: r rounded, d dashes (2/3/4)
+  const BOXARMS = {};
+  (function () {
+    const add = (chars, arms, extra) => { for (const ch of chars) BOXARMS[ch] = Object.assign({ arms }, extra || {}); };
+    add("─", [0, 1, 0, 1]); add("│", [1, 0, 1, 0]); add("┌", [0, 1, 1, 0]); add("┐", [0, 0, 1, 1]); add("└", [1, 1, 0, 0]); add("┘", [1, 0, 0, 1]);
+    add("├", [1, 1, 1, 0]); add("┤", [1, 0, 1, 1]); add("┬", [0, 1, 1, 1]); add("┴", [1, 1, 0, 1]); add("┼", [1, 1, 1, 1]);
+    add("╴", [0, 0, 0, 1]); add("╵", [1, 0, 0, 0]); add("╶", [0, 1, 0, 0]); add("╷", [0, 0, 1, 0]);
+    add("━", [0, 2, 0, 2]); add("┃", [2, 0, 2, 0]); add("┏", [0, 2, 2, 0]); add("┓", [0, 0, 2, 2]); add("┗", [2, 2, 0, 0]); add("┛", [2, 0, 0, 2]);
+    add("┣", [2, 2, 2, 0]); add("┫", [2, 0, 2, 2]); add("┳", [0, 2, 2, 2]); add("┻", [2, 2, 0, 2]); add("╋", [2, 2, 2, 2]);
+    add("╸", [0, 0, 0, 2]); add("╹", [2, 0, 0, 0]); add("╺", [0, 2, 0, 0]); add("╻", [0, 0, 2, 0]);
+    add("═", [0, 3, 0, 3]); add("║", [3, 0, 3, 0]); add("╔", [0, 3, 3, 0]); add("╗", [0, 0, 3, 3]); add("╚", [3, 3, 0, 0]); add("╝", [3, 0, 0, 3]);
+    add("╠", [3, 3, 3, 0]); add("╣", [3, 0, 3, 3]); add("╦", [0, 3, 3, 3]); add("╩", [3, 3, 0, 3]); add("╬", [3, 3, 3, 3]);
+    add("╒", [0, 3, 1, 0]); add("╓", [0, 1, 3, 0]); add("╕", [0, 0, 1, 3]); add("╖", [0, 0, 3, 1]); add("╘", [1, 3, 0, 0]); add("╙", [3, 1, 0, 0]); add("╛", [1, 0, 0, 3]); add("╜", [3, 0, 0, 1]);
+    add("╞", [1, 3, 1, 0]); add("╟", [3, 1, 3, 0]); add("╡", [1, 0, 1, 3]); add("╢", [3, 0, 3, 1]); add("╤", [0, 3, 1, 3]); add("╥", [0, 1, 3, 1]); add("╧", [1, 3, 0, 3]); add("╨", [3, 1, 0, 1]); add("╪", [1, 3, 1, 3]); add("╫", [3, 1, 3, 1]);
+    add("╭", [0, 1, 1, 0], { r: 1 }); add("╮", [0, 0, 1, 1], { r: 1 }); add("╰", [1, 1, 0, 0], { r: 1 }); add("╯", [1, 0, 0, 1], { r: 1 });
+    add("╌", [0, 1, 0, 1], { d: 2 }); add("┄", [0, 1, 0, 1], { d: 3 }); add("┈", [0, 1, 0, 1], { d: 4 }); add("╍", [0, 2, 0, 2], { d: 2 }); add("┅", [0, 2, 0, 2], { d: 3 }); add("┉", [0, 2, 0, 2], { d: 4 });
+    add("╎", [1, 0, 1, 0], { d: 2 }); add("┆", [1, 0, 1, 0], { d: 3 }); add("┊", [1, 0, 1, 0], { d: 4 }); add("╏", [2, 0, 2, 0], { d: 2 }); add("┇", [2, 0, 2, 0], { d: 3 }); add("┋", [2, 0, 2, 0], { d: 4 });
+  })();
+  // Paint ch into mask (CW×CH, row-major). Returns true when handled.
+  function boxGlyphMask(ch, CW, CH, mask) {
+    const fill = (x0, y0, x1, y1) => { x0 = Math.max(0, Math.round(x0)); y0 = Math.max(0, Math.round(y0)); x1 = Math.min(CW, Math.round(x1)); y1 = Math.min(CH, Math.round(y1)); for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) mask[y * CW + x] = 1; };
+    const cx = CW >> 1, cy = CH >> 1, t = Math.max(1, Math.round(Math.min(CW, CH) / 8)), th = Math.max(t + 1, Math.round(t * 2.5));
+    const g = Math.max(1, Math.round(Math.min(CW, CH) / 5)); // half-gap of double lines
+    if (ch === "▲" || ch === "▴" || ch === "△") { const h = ch === "▴" ? CH / 3 : CH / 2, y0 = (CH - h) / 2; for (let y = 0; y < h; y++) { const f = y / h; fill(cx - f * cx, y0 + y, cx + f * cx + 1, y0 + y + 1); } return true; }
+    if (ch === "▼" || ch === "▾" || ch === "▽") { const h = ch === "▾" ? CH / 3 : CH / 2, y0 = (CH - h) / 2; for (let y = 0; y < h; y++) { const f = 1 - y / h; fill(cx - f * cx, y0 + y, cx + f * cx + 1, y0 + y + 1); } return true; }
+    if (ch === "▶" || ch === "▸" || ch === "▷" || ch === "►") { const w = ch === "▸" ? CW * 0.6 : CW, x0 = (CW - w) / 2, h = CH / 2, y0 = (CH - h) / 2; for (let x = 0; x < w; x++) { const f = 1 - x / w; fill(x0 + x, y0 + (h / 2) * (1 - f), x0 + x + 1, y0 + (h / 2) * (1 + f) + 1); } return true; }
+    if (ch === "◀" || ch === "◂" || ch === "◁" || ch === "◄") { const w = ch === "◂" ? CW * 0.6 : CW, x0 = (CW - w) / 2, h = CH / 2, y0 = (CH - h) / 2; for (let x = 0; x < w; x++) { const f = x / w; fill(x0 + x, y0 + (h / 2) * (1 - f), x0 + x + 1, y0 + (h / 2) * (1 + f) + 1); } return true; }
+    if (ch === "╱" || ch === "╲" || ch === "╳") {
+      const n = Math.max(CW, CH) * 2;
+      for (let i = 0; i <= n; i++) { const f = i / n; const y = f * (CH - 1); if (ch !== "╲") fill((1 - f) * (CW - 1), y, (1 - f) * (CW - 1) + t, y + 1); if (ch !== "╱") fill(f * (CW - 1), y, f * (CW - 1) + t, y + 1); }
+      return true;
+    }
+    const b = BOXARMS[ch];
+    if (!b) return false;
+    const [au, ar, ad, al] = b.arms;
+    const dashOn = (p, len, n) => n ? Math.floor((p * 2 * n) / len) % 2 === 0 : true;
+    const hseg = (x0, x1, y, w, dash) => { for (let x = Math.round(x0); x < Math.round(x1); x++) if (dashOn(x, CW, dash)) fill(x, y - Math.floor(w / 2), x + 1, y - Math.floor(w / 2) + w); };
+    const vseg = (y0, y1, x, w, dash) => { for (let y = Math.round(y0); y < Math.round(y1); y++) if (dashOn(y, CH, dash)) fill(x - Math.floor(w / 2), y, x - Math.floor(w / 2) + w, y + 1); };
+    if (b.r) { // rounded corner: two straight arms + a quarter arc
+      const r = Math.max(1, Math.min(cx, cy) - 1);
+      if (ar) hseg(cx + r, CW, cy, t); if (al) hseg(0, cx - r + 1, cy, t);
+      if (ad) vseg(cy + r, CH, cx, t); if (au) vseg(0, cy - r + 1, cx, t);
+      const ox = ar ? cx + r : cx - r, oy = ad ? cy + r : cy - r; // arc centre
+      for (let i = 0; i <= 24; i++) { const a = (i / 24) * Math.PI / 2; const px = ox + (ar ? -1 : 1) * r * Math.cos(a), py = oy + (ad ? -1 : 1) * r * Math.sin(a); fill(px, py, px + t, py + t); }
+      return true;
+    }
+    const heavy = Math.max(au, ar, ad, al) === 2 && !b.d;
+    const anyDouble = au === 3 || ar === 3 || ad === 3 || al === 3;
+    if (!anyDouble) {
+      const w = (k) => (k === 2 ? th : t);
+      if (au) vseg(0, cy + 1, cx, w(au), b.d); if (ad) vseg(cy, CH, cx, w(ad), b.d);
+      if (al) hseg(0, cx + 1, cy, w(al), b.d); if (ar) hseg(cx, CW, cy, w(ar), b.d);
+      const cw = heavy ? th : t; if (!b.d) fill(cx - Math.floor(cw / 2), cy - Math.floor(cw / 2), cx - Math.floor(cw / 2) + cw, cy - Math.floor(cw / 2) + cw);
+      return true;
+    }
+    // double lines: each arm is two parallel lines up to a centre square; the square's free sides close the shape
+    if (al === 3) { hseg(0, cx - g + 1, cy - g, t); hseg(0, cx - g + 1, cy + g, t); } else if (al) hseg(0, cx + 1, cy, t);
+    if (ar === 3) { hseg(cx + g, CW, cy - g, t); hseg(cx + g, CW, cy + g, t); } else if (ar) hseg(cx, CW, cy, t);
+    if (au === 3) { vseg(0, cy - g + 1, cx - g, t); vseg(0, cy - g + 1, cx + g, t); } else if (au) vseg(0, cy + 1, cx, t);
+    if (ad === 3) { vseg(cy + g, CH, cx - g, t); vseg(cy + g, CH, cx + g, t); } else if (ad) vseg(cy, CH, cx, t);
+    if (au !== 3) hseg(cx - g, cx + g + 1, cy - g, t);
+    if (ad !== 3) hseg(cx - g, cx + g + 1, cy + g, t);
+    if (al !== 3) vseg(cy - g, cy + g + 1, cx - g, t);
+    if (ar !== 3) vseg(cy - g, cy + g + 1, cx + g, t);
+    return true;
+  }
+
   function rasterize(text, opts) {
     opts = opts || {};
     const atlasSrc = fontAtlasFor(opts);
@@ -830,6 +901,7 @@ const ArtCodec = (() => {
       }
       const bar = "\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588".indexOf(ch);
       if (bar >= 0 && ch !== "\u2584" && ch !== "\u2588") { fillRect(0, CH - Math.round(((bar + 1) * CH) / 8), CW, CH); return; }
+      if (boxGlyphMask(ch, CW, CH, mask)) return;
       if (atlasMap && atlasMap.has(ch)) { for (const i of atlasMap.get(ch).on) mask[i] = 1; return; }
       let glyphCh = ch;
       if (!FONT[glyphCh]) glyphCh = ch.toUpperCase();
@@ -1117,7 +1189,7 @@ const ArtCodec = (() => {
     CHARSETS, MODES, MODE_INFO, BANNER_STYLES, QUADRANTS,
     resolveCharset, gridFor, imageFromGray, edgeStrokes,
     renderAscii, renderShape, renderBraille, renderHalfMono, renderQuadrant, renderSextant,
-    renderAnsi, renderSymbols, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, glyphTable, atlasTable, toneRGB, fontAtlasFor, FONT16,
+    renderAnsi, renderSymbols, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, boxGlyphMask, BOXARMS, glyphTable, atlasTable, toneRGB, fontAtlasFor, FONT16,
     textBitmap, renderBanner, render,
     stripAnsi, parseAnsiLine, toHtml, toSvg, xterm256, limitColors, charWidth, strWidth,
     detectKind, decodeBraille, decodeQuadrant, decodeSextant, decodeRamp, decodeAnsi, decode,

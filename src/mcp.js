@@ -13,6 +13,10 @@ const io = require("./imageio.js");
 const themes = require("./themes.js");
 const scene = require("./scene.js");
 const tune = require("./tune.js");
+const Figlet = require("./figlet.js");
+Figlet.registerAll(require("./figfonts.js"));
+const Diagram = require("./diagram.js");
+const Lint = require("./lint.js");
 const GALLERY = path.join(__dirname, "..", "skill", "gallery.json");
 const REFS = path.join(__dirname, "..", "skill", "references");
 const VERSION = require("../package.json").version;
@@ -79,6 +83,36 @@ const TOOLS = [
         frame: { type: "string", enum: Object.keys(codec.FRAMES) }, title: { type: "string" },
       },
     },
+  },
+  {
+    name: "figlet",
+    description: "Classic FIGlet banner (real .flf fonts with full smushing: standard, slant, small, big, banner, shadow, script, mini, block, lean, digital, bubble, term…). Use for README/CLI headers and logos in plain ASCII.",
+    inputSchema: { type: "object", required: ["text"], properties: { text: { type: "string" }, font: { type: "string", description: "Font name (see list) or a path to an .flf/.tlf file." }, width: { type: "integer", description: "Wrap width in columns (0 = none)." }, justify: { type: "string", enum: ["left", "center", "right"] }, list: { type: "boolean", description: "Return the font list instead of rendering." }, frame: { type: "string", enum: Object.keys(codec.FRAMES) }, title: { type: "string" } } },
+  },
+  {
+    name: "diagram",
+    description: "Flowchart → text art. Input is Mermaid flowchart syntax (graph TD / LR; A[Start] --> B{Decide?}; B -->|yes| C; shapes [] () {} ([]) (( )); -.-> ==> <-->; & fan-out) or plain lines 'a -> b: label'. Layered layout, orthogonal edges with proper box-drawing junctions, loops, labels. Use instead of hand-drawing flowcharts.",
+    inputSchema: { type: "object", required: ["source"], properties: { source: { type: "string" }, style: { type: "string", enum: ["single", "rounded", "double", "heavy", "ascii"], description: "ascii = +-| only (safest everywhere)." }, direction: { type: "string", enum: ["TB", "LR", "BT", "RL"], description: "Overrides the graph's own direction." } } },
+  },
+  {
+    name: "table",
+    description: "Box-drawing table from markdown, CSV/TSV, or JSON (array of arrays / objects). Numbers right-align automatically; wide (CJK/emoji) characters are measured correctly; cells can wrap.",
+    inputSchema: { type: "object", required: ["data"], properties: { data: { type: "string", description: "Markdown table, CSV/TSV text, or JSON." }, style: { type: "string", enum: ["single", "rounded", "double", "heavy", "ascii", "markdown", "minimal"] }, header: { type: "boolean" }, align: { type: "string", description: "auto | left | right | center" }, max_width: { type: "integer", description: "Wrap cells wider than this." }, title: { type: "string" } } },
+  },
+  {
+    name: "tree",
+    description: "├── tree from indented text (2-space or tab indentation, optional bullets), JSON, or a directory path.",
+    inputSchema: { type: "object", required: ["data"], properties: { data: { type: "string", description: "Indented text, JSON, or a directory path." }, style: { type: "string", enum: ["single", "rounded", "heavy", "double", "ascii"] }, root: { type: "string", description: "Root label." }, depth: { type: "integer", description: "Directory depth limit (default 4)." } } },
+  },
+  {
+    name: "box",
+    description: "Put text in a box: styles single/rounded/double/heavy/ascii, shapes rect/round/stadium/diamond, optional title in the border, padding, alignment. Widths are wide-char aware.",
+    inputSchema: { type: "object", required: ["text"], properties: { text: { type: "string" }, style: { type: "string", enum: ["single", "rounded", "double", "heavy", "ascii"] }, shape: { type: "string", enum: ["rect", "round", "stadium", "diamond"] }, title: { type: "string" }, padding: { type: "integer" }, align: { type: "string", enum: ["left", "center", "right"] }, width: { type: "integer", description: "Minimum inner width." } } },
+  },
+  {
+    name: "lint_art",
+    description: "Check hand-written or generated text art before shipping it: tabs, trailing space, BOM/CRLF, zero-width and double-width characters, ragged framed rows, box-drawing junctions that do not connect, dangling corners. fix=true returns a repaired version (safe normalizations; pad/junctions optional); convert='ascii'|'unicode' translates line art between +-| and box-drawing characters.",
+    inputSchema: { type: "object", required: ["art"], properties: { art: { type: "string" }, fix: { type: "boolean" }, pad: { type: "boolean", description: "With fix: pad rows to equal width." }, junctions: { type: "boolean", description: "With fix: recompute box-drawing junction characters from their neighbours." }, convert: { type: "string", enum: ["ascii", "unicode"] }, max_width: { type: "integer" } } },
   },
   {
     name: "decode_art",
@@ -218,6 +252,33 @@ function call(name, a) {
       const art = codec.renderBanner(a.text, { style: a.style, scale: a.scale, char: a.char, font: a.font });
       return [text(finish(art, a))];
     }
+    case "figlet": {
+      if (a.list) return [text(Figlet.names().map((n) => n + " (" + Figlet.font(n).height + " rows)").join("\n"))];
+      let font;
+      if (a.font && !Figlet.has(a.font) && fs.existsSync(a.font)) font = Figlet.fromBytes(fs.readFileSync(a.font), path.basename(a.font));
+      else font = Figlet.font(a.font || "standard");
+      return [text(finish(Figlet.render(a.text, font, { width: a.width || 0, justify: a.justify || "left" }), a))];
+    }
+    case "diagram": return [text(Diagram.render(a.source, { style: a.style || "single", direction: a.direction }))];
+    case "table": return [text(Diagram.table(a.data, { style: a.style || "single", header: a.header, align: a.align, maxWidth: a.max_width, title: a.title }))];
+    case "tree": {
+      let input = a.data;
+      if (typeof input === "string" && fs.existsSync(input) && fs.statSync(input).isDirectory()) {
+        const maxDepth = a.depth || 4, skip = new Set(["node_modules", ".git", "dist", "build", "__pycache__"]);
+        const walk = (dir, depth) => fs.readdirSync(dir, { withFileTypes: true }).filter((d) => !skip.has(d.name) && !d.name.startsWith(".")).sort((x, y) => (y.isDirectory() - x.isDirectory()) || x.name.localeCompare(y.name))
+          .map((d) => ({ name: d.name + (d.isDirectory() ? "/" : ""), children: d.isDirectory() && depth < maxDepth ? walk(path.join(dir, d.name), depth + 1) : [] }));
+        input = { name: a.root || path.basename(path.resolve(a.data)) + "/", children: walk(a.data, 1) };
+      }
+      return [text(Diagram.tree(input, { style: a.style || "single", root: a.root }))];
+    }
+    case "box": return [text(Diagram.box(a.text, { style: a.style || "single", shape: a.shape, title: a.title, padding: a.padding, align: a.align, width: a.width }))];
+    case "lint_art": {
+      if (a.convert === "ascii") return [text(Lint.toAscii(a.art))];
+      if (a.convert === "unicode") return [text(Lint.toUnicode(a.art))];
+      const report = Lint.lint(a.art, { maxWidth: a.max_width });
+      if (a.fix) { const f = Lint.fix(a.art, { pad: !!a.pad, junctions: !!a.junctions }); return [text(f.text), text("applied: " + (f.applied.join("; ") || "nothing") + "\n" + Lint.format(Lint.lint(f.text), "after"))]; }
+      return [text(Lint.format(report, "art") + "\n" + JSON.stringify({ rows: report.rows, cols: report.cols, counts: report.counts, fits: report.fits }))];
+    }
     case "decode_art": {
       const r = codec.decode(a.art, { kind: a.kind, paper: a.paper, charset: a.charset });
       const img = upscale(r.image, a.scale == null ? 4 : a.scale);
@@ -314,7 +375,7 @@ function handle(req) {
       protocolVersion: (params && params.protocolVersion) || "2024-11-05",
       capabilities: { tools: {}, resources: {}, prompts: {} },
       serverInfo: { name: "ditherlab", version: VERSION },
-      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; score_art to check an attempt; draw_scene to build a subject from geometry; use mode 'symbols' for the highest-fidelity terminal output; render_3d (primitives, CSG scenes, extruded text) for 3D; banner for text; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
+      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; score_art to check an attempt; draw_scene to build a subject from geometry; use mode 'symbols' for the highest-fidelity terminal output; render_3d (primitives, CSG scenes, extruded text) for 3D; banner/figlet for text headers; diagram for flowcharts (Mermaid in, box-drawing out), table/tree/box for structured text, lint_art before shipping anything hand-drawn; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
     });
   }
   if (method === "notifications/initialized" || (method && method.startsWith("notifications/"))) return;
@@ -334,6 +395,7 @@ function handle(req) {
       { uri: "ditherlab://themes", name: "themes", mimeType: "application/json", description: "All themes (shipped + learned)" },
       { uri: "ditherlab://gallery", name: "gallery", mimeType: "application/json", description: "Exemplar pieces with notes" },
       { uri: "ditherlab://skill", name: "SKILL.md", mimeType: "text/markdown", description: "The agent skill procedure" },
+      { uri: "ditherlab://figlet-fonts", name: "figlet-fonts", mimeType: "text/plain", description: "Every bundled FIGlet font rendered as a sample" },
     ] });
   }
   if (method === "resources/read") {
@@ -343,6 +405,7 @@ function handle(req) {
     else if (uri === "ditherlab://themes") { txt = JSON.stringify({ themes: themes.all() }, null, 2); mime = "application/json"; }
     else if (uri === "ditherlab://gallery") { txt = fs.readFileSync(GALLERY, "utf8"); mime = "application/json"; }
     else if (uri === "ditherlab://skill") { txt = fs.readFileSync(path.join(__dirname, "..", "skill", "SKILL.md"), "utf8"); mime = "text/markdown"; }
+    else if (uri === "ditherlab://figlet-fonts") { txt = Figlet.names().map((n) => "== " + n + "\n" + Figlet.sample(n, "Abc 123")).join("\n\n"); }
     if (txt == null) return fail(id, -32602, "unknown resource: " + uri);
     return reply(id, { contents: [{ uri, mimeType: mime, text: txt }] });
   }

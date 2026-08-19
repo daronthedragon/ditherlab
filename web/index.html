@@ -25,6 +25,7 @@
     <button role="tab" data-tab="3d">3D</button>
     <button role="tab" data-tab="decode">Decode</button>
     <button role="tab" data-tab="banner">Banner</button>
+    <button role="tab" data-tab="diagram">Diagram</button>
     <button role="tab" data-tab="themes">Themes</button>
   </nav>
   <div class="right">
@@ -295,6 +296,7 @@
       <label class="inline">font <select id="bannerFont">
         <option value="bitmap">5×7 bitmap</option>
         <option value="mono">8×16 mono (lowercase)</option>
+        <optgroup label="FIGlet" id="figletFonts"></optgroup>
         <option value="Impact, 'Arial Black', sans-serif">Impact</option>
         <option value="Georgia, 'Times New Roman', serif">Georgia</option>
         <option value="'Courier New', monospace">Courier</option>
@@ -309,6 +311,33 @@
     </div>
     <div class="stage"><pre id="banner"></pre></div>
     <div class="status" id="bannerInfo">5×7 bitmap font · A–Z 0–9 punctuation · <code>ditherlab text "…"</code> — or pick a browser font: the text is rendered and sent through the current mode</div>
+  </section>
+
+  <section id="tab-diagram" class="tab" role="tabpanel">
+    <div class="toolbar">
+      <label class="inline">kind <select id="dgKind">
+        <option value="flow">flowchart (Mermaid / a -> b)</option>
+        <option value="table">table (markdown / CSV / JSON)</option>
+        <option value="tree">tree (indented / JSON)</option>
+        <option value="box">box (text)</option>
+        <option value="lint">lint (paste any art)</option>
+      </select></label>
+      <label class="inline">style <select id="dgStyle">
+        <option value="single">single</option><option value="rounded">rounded</option><option value="double">double</option><option value="heavy">heavy</option><option value="ascii">ascii</option><option value="markdown">markdown (table)</option><option value="minimal">minimal (table)</option>
+      </select></label>
+      <label class="inline" id="dgDirRow">direction <select id="dgDir"><option value="">as written</option><option value="TB">TB</option><option value="LR">LR</option><option value="BT">BT</option><option value="RL">RL</option></select></label>
+      <label class="inline" id="dgTitleRow">title <input type="text" id="dgTitle" placeholder="optional" size="10"></label>
+      <span class="spacer"></span>
+      <button id="dgFix" title="lint: apply the safe fixes to the source (tabs, trailing space, BOM, zero-width); also pads and repairs junctions">fix</button>
+      <button id="dgAscii" title="convert box-drawing ⇄ ASCII in the source">⇄ ascii</button>
+      <button id="dgUse" title="send the result to Text art as an image (rasterized)">→ use as source</button>
+      <button id="dgCopy">copy</button>
+    </div>
+    <div class="split2">
+      <textarea id="dgSrc" spellcheck="false"></textarea>
+      <div class="stage"><pre id="dgArt"></pre></div>
+    </div>
+    <div class="status" id="dgInfo"></div>
   </section>
 
   <section id="tab-themes" class="tab" role="tabpanel">
@@ -331,6 +360,10 @@
 <script src="../src/gif.js"></script>
 <script src="../src/scene.js"></script>
 <script src="../src/tune.js"></script>
+<script src="../src/figlet.js"></script>
+<script src="../src/figfonts.js"></script>
+<script src="../src/diagram.js"></script>
+<script src="../src/lint.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

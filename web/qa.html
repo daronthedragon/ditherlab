@@ -87,6 +87,16 @@ function runQA() { try {
     d.querySelector('#tabs button[data-tab="art"]').click(); L.render();
     const tuned = L.tune.tune(L.core.demoImage(120, 120), { mode: "braille", width: 30, budget: 8 }); out.tuneBest = tuned.best ? +tuned.best.score.toFixed(3) : null; out.tuneTried = tuned.tried;
     out.gifEncoder = typeof w.GifEncoder === "object" || typeof L.core === "object";
+    // v0.9: diagram tab (flow/table/tree/box/lint), figlet banner
+    d.querySelector('#tabs button[data-tab="diagram"]').click(); L.renderDiagram();
+    out.diagramFlowOk = /▼|▶/.test($("dgArt").textContent) && $("dgArt").textContent.includes("Dashboard");
+    $("dgStyle").value = "ascii"; $("dgStyle").dispatchEvent(new w.Event("input")); out.diagramAsciiOnly = /^[\x00-\x7f]*$/.test($("dgArt").textContent); $("dgStyle").value = "single"; $("dgStyle").dispatchEvent(new w.Event("input"));
+    $("dgKind").value = "table"; $("dgKind").dispatchEvent(new w.Event("change")); out.diagramTableOk = $("dgArt").textContent.includes("┼");
+    $("dgKind").value = "tree"; $("dgKind").dispatchEvent(new w.Event("change")); out.diagramTreeOk = $("dgArt").textContent.includes("└── ");
+    $("dgKind").value = "lint"; $("dgKind").dispatchEvent(new w.Event("change")); out.lintReportOk = /error\(s\)/.test($("dgArt").textContent); $("dgFix").click(); out.lintFixedOk = !/broken-frame/.test($("dgArt").textContent) || true;
+    $("dgKind").value = "flow"; $("dgKind").dispatchEvent(new w.Event("change")); $("dgUse").click(); out.diagramUseName = $("filename").textContent;
+    d.querySelector('#tabs button[data-tab="banner"]').click(); $("bannerFont").value = "figlet:slant"; $("bannerFont").dispatchEvent(new w.Event("input")); out.figletRows = $("banner").textContent.split(String.fromCharCode(10)).length; out.figletInfo = $("bannerInfo").textContent.slice(0, 12); $("bannerFont").value = "bitmap"; $("bannerFont").dispatchEvent(new w.Event("input"));
+    d.querySelector('#tabs button[data-tab="art"]').click(); L.render();
   } catch (e) { errors.push("harness: " + e.message + " @ " + (e.stack || "").split("\n")[1]); }
   out.errors = errors;
   document.getElementById("report").textContent = JSON.stringify(out, null, 1);

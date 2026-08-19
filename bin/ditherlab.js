@@ -12,6 +12,10 @@ const Gif = require("../src/gif.js");
 const scene = require("../src/scene.js");
 const tune = require("../src/tune.js");
 const term = require("../src/term.js");
+const Figlet = require("../src/figlet.js");
+Figlet.registerAll(require("../src/figfonts.js"));
+const Diagram = require("../src/diagram.js");
+const Lint = require("../src/lint.js");
 
 const HELP = `ditherlab — dithering & ASCII art, both directions
 
@@ -32,7 +36,16 @@ Usage:
   ditherlab decode [art.txt] -o out.png  art → source pixels (auto-detects; stdin if no file)
   ditherlab render [art.txt] -o out.png  art → picture of the art (glyphs rasterized; .gif for flipbooks)
   ditherlab undither <image> -o out.png  blur a dithered image back into tones
-  ditherlab text "MESSAGE" [options]     banner text (5x7 bitmap; --font mono for real lowercase letters)
+  ditherlab text "MESSAGE" [options]     banner text (5x7 bitmap; --font mono for real lowercase letters; --font slant = FIGlet)
+  ditherlab figlet "MESSAGE" [-f font]   FIGlet banner: ${Figlet.names().join(' ')} or --font path.flf; --list; --width n --center
+  ditherlab diagram <file|text|->        flowchart from Mermaid (graph TD; A[Start] --> B{Ok?}) or "a -> b: label" lines
+                                         --style single|rounded|double|heavy|ascii  --dir TB|LR|BT|RL  -o out.png renders it
+  ditherlab table <file|text|->          box-drawing table from markdown | CSV/TSV | JSON; --style … | markdown | minimal
+  ditherlab tree <dir|file|text|->       ├── tree from indented text, JSON, or a directory (--depth n)
+  ditherlab box "text"                   text in a box: --style --title --padding --align --shape rect|round|stadium|diamond
+  ditherlab lint <file|->                check text art: tabs, trailing space, BOM, wide/zero-width chars, ragged frames,
+                                         box-drawing junctions that do not connect; --fix [--pad --junctions] rewrites,
+                                         --ascii / --unicode convert line art between +-| and box-drawing; --strict
   ditherlab tui <image>                  interactive explorer in the terminal (keys change mode/width/alg/tone/theme)
   ditherlab side <a.txt> <b.txt> [...]   join art files side by side (before/after, comparisons)
   ditherlab themes | theme <cmd>         list / show / save / remove themes (see below)
@@ -85,6 +98,8 @@ Options:
       --rotate <deg>  90 | 180 | 270 (clockwise)   --flip  mirror horizontally
   ditherlab inspect <image>              facts for deciding: tones, colorfulness, edges, transparency, suggested mode/width
       --levels        auto-levels (stretch 1st..99th percentile) before dithering
+      --linear        dither in linear light (gamma-correct tones; mid-gray ≈ 21% ink, not 50%)
+      --oklab         palette matching in OKLab (perceptual) + linear-light error diffusion
       --clahe <0..1>  local contrast (CLAHE-lite) amount
       --fps <n>       play: frames per second (default 10)   --frames <n>  cap   --loop  repeat
       --demo          built-in test scene instead of an image file (play --demo animates it)
@@ -105,9 +120,9 @@ function fail(msg) {
 
 function parseArgs(argv) {
   const opts = { _: [] };
-  const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help" };
-  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip"]);
-  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate"]);
+  const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help", f: "font" };
+  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip", "linear", "oklab", "list", "center", "right", "fix", "pad", "junctions", "strict", "ascii", "unicode", "no-header", "rules", "no-title"]);
+  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate", "tabs", "max-width", "padding", "margin"]);
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
     if (a === "--") { opts._.push(...argv.slice(i + 1)); break; }
@@ -124,11 +139,26 @@ function parseArgs(argv) {
   return opts;
 }
 
+// A positional that names a file is read; "-" is stdin; anything else is the text itself.
+function readTextArg(opts, what) {
+  const a = opts._.length ? opts._.join(" ") : "";
+  if (!a || a === "-") return readStdin();
+  if (opts._.length === 1 && fs.existsSync(opts._[0]) && fs.statSync(opts._[0]).isFile()) return fs.readFileSync(opts._[0], "utf8");
+  if (/[\n;>\-\[{(|,\t]/.test(a) || what === "text") return a;
+  return a;
+}
+function figletFont(name) {
+  if (!name || name === "bitmap" || name === "mono") return null;
+  if (Figlet.has(name)) return Figlet.font(name);
+  if (/\.(flf|tlf)$/i.test(name) || fs.existsSync(name)) { if (!fs.existsSync(name)) fail("font file not found: " + name); return Figlet.fromBytes(fs.readFileSync(name), path.basename(name)); }
+  return null;
+}
+
 function readStdin() {
   try { return fs.readFileSync(0, "utf8"); } catch (e) { fail("no input file given and nothing on stdin"); }
 }
 
-const RENDER_KEYS = ["width", "alg", "charset", "strength", "paper", "invert", "edges", "space", "color", "mono", "symbols", "font", "levels",
+const RENDER_KEYS = ["width", "alg", "charset", "strength", "paper", "invert", "edges", "space", "color", "mono", "symbols", "font", "levels", "linear", "oklab",
   "brightness", "contrast", "gamma", "sharpen", "blur", "threshold", "seed", "aspect", "palette", "mode"];
 
 // explicit flags < theme < config defaults, resolved by themes.resolveOptions
@@ -561,9 +591,79 @@ async function main() {
     return;
   }
 
+  if (cmd === "figlet" || cmd === "fig") {
+    if (opts.list) {
+      for (const n of Figlet.names()) { const f = Figlet.font(n); process.stdout.write(n.padEnd(10) + " " + f.height + " rows  " + (f.comment.split("\n")[0] || "").slice(0, 60) + "\n"); }
+      return;
+    }
+    const msg = opts._.join(" ");
+    if (!msg) fail('need a message: ditherlab figlet "HELLO" [-f slant] (--list shows fonts)');
+    const font = figletFont(opts.font || "standard") || Figlet.font("standard");
+    const text = Figlet.render(msg, font, { width: opts.width || (process.stdout.isTTY && !opts.out ? process.stdout.columns : 0) || 0, justify: opts.center ? "center" : opts.right ? "right" : "left" });
+    emit(text, opts, { banner: msg, font: font.name });
+    return;
+  }
+  if (cmd === "diagram" || cmd === "flow" || cmd === "flowchart" || cmd === "mermaid") {
+    const src = readTextArg(opts, "diagram");
+    let out;
+    try { out = Diagram.render(src, { style: opts.style || "single", direction: opts.dir || opts.direction, title: !opts["no-title"] }); } catch (e) { fail(e.message); }
+    emit(out, opts, { kind: "diagram" });
+    return;
+  }
+  if (cmd === "table") {
+    const src = readTextArg(opts, "table");
+    let out;
+    try { out = Diagram.table(src, { style: opts.style || "single", header: opts["no-header"] ? false : undefined, align: opts.align, maxWidth: opts["max-width"], padding: opts.padding, title: opts.title, rules: !!opts.rules }); } catch (e) { fail(e.message); }
+    emit(out, opts, { kind: "table" });
+    return;
+  }
+  if (cmd === "tree") {
+    const a = opts._[0];
+    let input;
+    if (a && a !== "-" && fs.existsSync(a) && fs.statSync(a).isDirectory()) {
+      const maxDepth = opts.depth || 4, skip = new Set(["node_modules", ".git", ".DS_Store", "dist", "build", "__pycache__"]);
+      const walk = (dir, depth) => fs.readdirSync(dir, { withFileTypes: true }).filter((d) => !skip.has(d.name) && !(d.name.startsWith(".") && !opts.all)).sort((x, y) => (y.isDirectory() - x.isDirectory()) || x.name.localeCompare(y.name))
+        .map((d) => ({ name: d.name + (d.isDirectory() ? "/" : ""), children: d.isDirectory() && depth < maxDepth ? walk(path.join(dir, d.name), depth + 1) : [] }));
+      input = { name: opts.root || path.basename(path.resolve(a)) + "/", children: walk(a, 1) };
+    } else input = readTextArg(opts, "tree");
+    let out;
+    try { out = Diagram.tree(input, { style: opts.style || "single", root: opts.root }); } catch (e) { fail(e.message); }
+    emit(out, opts, { kind: "tree" });
+    return;
+  }
+  if (cmd === "box") {
+    const text = opts._.length === 1 && opts._[0] === "-" ? readStdin().replace(/\n$/, "") : opts._.join(" ").replace(/\\n/g, "\n");
+    if (!text) fail('need text: ditherlab box "hello" [--title T --style rounded --padding 1 --align center]');
+    const pad = opts.padding == null ? 1 : opts.padding;
+    emit(Diagram.box(text, { style: opts.style || "single", title: opts.title, padding: opts["padding-v"] != null ? [opts["padding-v"], pad] : pad, align: opts.align, shape: opts.shape, width: opts.width, margin: opts.margin }), opts, { kind: "box" });
+    return;
+  }
+  if (cmd === "lint") {
+    const src = readTextArg(opts, "lint");
+    const name = opts._.length === 1 && opts._[0] !== "-" && fs.existsSync(opts._[0]) ? opts._[0] : "(stdin)";
+    if (opts.ascii || opts.unicode) {
+      const out = opts.ascii ? Lint.toAscii(src) : Lint.toUnicode(src);
+      if (opts.out) { fs.writeFileSync(opts.out, out.replace(/\n?$/, "\n"), "utf8"); process.stderr.write("wrote " + opts.out + "\n"); } else process.stdout.write(out.replace(/\n?$/, "\n"));
+      return;
+    }
+    if (opts.fix) {
+      const f = Lint.fix(src, { pad: !!opts.pad, junctions: !!opts.junctions, tabs: opts.tabs });
+      if (opts.out) { fs.writeFileSync(opts.out, f.text, "utf8"); process.stderr.write("wrote " + opts.out + (f.applied.length ? " (" + f.applied.join("; ") + ")" : " (nothing to fix)") + "\n"); }
+      else { process.stdout.write(f.text); if (f.applied.length) process.stderr.write("fixed: " + f.applied.join("; ") + "\n"); }
+      return;
+    }
+    const report = Lint.lint(src, { maxWidth: opts["max-width"], tabs: opts.tabs });
+    if (opts.json) process.stdout.write(JSON.stringify(report) + "\n");
+    else process.stdout.write(Lint.format(report, name) + "\n");
+    const bad = report.counts.error + (opts.strict ? report.counts.warning : 0);
+    process.exit(bad ? 1 : 0);
+  }
+
   if (cmd === "text") {
     const msg = opts._.join(" ");
     if (!msg) fail('need a message: ditherlab text "HELLO"');
+    const ff = figletFont(opts.font);
+    if (ff) { emit(Figlet.render(msg, ff, { width: opts.width || 0, justify: opts.center ? "center" : opts.right ? "right" : "left" }), opts, { banner: msg, font: ff.name }); return; }
     emit(codec.renderBanner(msg, { style: opts.style, scale: opts.scale, char: opts.char, aspect: opts.aspect, font: opts.font }), opts, { banner: msg });
     return;
   }
