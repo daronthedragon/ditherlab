@@ -1,6 +1,6 @@
 {
   "skill": "SKILL.md",
-  "runner": "cd {skill} && ditherlab braille --demo -w 40 -o decode-me.txt && claude -p {prompt} --output-format stream-json --verbose --dangerously-skip-permissions --no-session-persistence",
+  "runner": "bash skill/eval-runner.sh {skill} {prompt}",
   "repeat": 2,
   "timeoutMs": 240000,
   "cases": [
