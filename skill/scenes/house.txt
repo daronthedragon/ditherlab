@@ -1,0 +1,13 @@
+# a house with a sun
+size 100 80
+bg 0.05
+rect 0 62 100 18 fill=0.25                # ground
+circle 82 16 9 fill=1 shade=sphere        # sun
+rect 22 38 50 26 fill=0.75                # walls
+poly 18,38 47,14 76,38 fill=0.55          # roof
+rect 43 48 9 16 fill=0.15                 # door
+rect 28 44 9 8 fill=0.95                  # window
+rect 58 44 9 8 fill=0.95
+line 32.5 44 32.5 52 width=0.8 fill=0.3   # window cross
+line 28 48 37 48 width=0.8 fill=0.3
+rect 62 20 6 12 fill=0.5                  # chimney

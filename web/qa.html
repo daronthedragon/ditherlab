@@ -70,6 +70,18 @@ function runQA() { try {
     $("bannerFont").value = "bitmap"; $("bannerFont").dispatchEvent(new w.Event("input"));
     d.querySelector('#tabs button[data-tab="art"]').click(); L.render();
     out.presetChips = d.querySelectorAll("#presets button").length;
+    // v0.4: scene tab, 3d text, exact-font atlas, auto button (sync path), gallery data
+    d.querySelector('#tabs button[data-tab="scene"]').click(); L.renderScene();
+    out.sceneRows = $("sceneArt").textContent.split(String.fromCharCode(10)).length; out.sceneInfo = $("sceneInfo").textContent.slice(0, 40);
+    $("sceneExample").value = "rocket"; $("sceneExample").dispatchEvent(new w.Event("change")); out.sceneRocketOk = $("sceneArt").textContent.length > 100;
+    $("sceneUse").click(); out.sceneUseName = $("filename").textContent;
+    d.querySelector('#tabs button[data-tab="3d"]').click(); $("text3d").value = "HI"; $("text3d").dispatchEvent(new w.Event("input")); L.render3d();
+    out.text3dOk = $("art3d").textContent.length > 100; $("text3d").value = "";
+    d.querySelector('#tabs button[data-tab="art"]').click(); L.render();
+    const atlas = L.fontAtlas(); out.atlasGlyphs = Object.keys(atlas.glyphs).length; out.atlasCell = atlas.cell.join("x"); out.atlasFont = atlas.font;
+    out.atlasAInk = L.codec.atlasTable(atlas).glyphs.find((g) => g.ch === "A").ink;
+    set("mode", "shape"); set("exactFont", true); out.exactShapeOk = art().length > 100; set("exactFont", false); set("mode", "braille");
+    const tuned = L.tune.tune(L.core.demoImage(120, 120), { mode: "braille", width: 30, budget: 8 }); out.tuneBest = tuned.best ? +tuned.best.score.toFixed(3) : null; out.tuneTried = tuned.tried;
     out.gifEncoder = typeof w.GifEncoder === "object" || typeof L.core === "object";
   } catch (e) { errors.push("harness: " + e.message + " @ " + (e.stack || "").split("\n")[1]); }
   out.errors = errors;

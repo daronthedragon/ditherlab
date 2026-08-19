@@ -2,8 +2,9 @@
 name: ascii-art
 description: >
   Generate and decode real ASCII, braille, ANSI, and 3D text art with the
-  ditherlab CLI/MCP, apply and teach named themes, and draw by hand only with
-  measured technique. Use whenever the user asks for ASCII art, text art, a
+  ditherlab CLI/MCP — from images, from geometry you describe (scene DSL),
+  from 3D scenes and extruded text, with auto-tuned settings — apply and teach
+  named themes, and draw by hand only with measured technique and exemplars. Use whenever the user asks for ASCII art, text art, a
   banner or logo for a CLI/README/MOTD, braille art, ANSI color art,
   dithering, a pixel/retro look, a spinning/3D terminal piece, converting an
   image, video, or webcam to text, an animated text GIF, identifying or
@@ -33,8 +34,9 @@ the user says "stop ascii-art" or "normal mode".
 `ditherlab --help`. Not on PATH? `node <clone>/bin/ditherlab.js`, or clone
 https://github.com/daronthedragon/ditherlab (zero deps, Node 18+, `npm link`).
 MCP instead of shell: `claude mcp add ditherlab -- node <clone>/src/mcp.js`
-→ tools `render_text_art render_3d banner decode_art render_art_image
-dither_image list_themes save_theme info`. ffmpeg on PATH unlocks JPEG/WebP/
+→ tools `render_text_art render_3d draw_scene auto_tune banner gallery
+decode_art render_art_image dither_image list_themes save_theme info`, plus
+resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`. ffmpeg on PATH unlocks JPEG/WebP/
 video; PNG/BMP/PGM/PPM never need it.
 
 ## Procedure
@@ -46,19 +48,32 @@ Run every time, in order. Stop at the first step that resolves the task.
    every command below. No match → compose settings from the references,
    render, and after the user approves, `ditherlab theme save <name> …`
    with a `--use-when` naming their phrase (references/themes.md).
-2. **Art from an image** (photo, screenshot, logo): pick mode from the table,
-   run, paste the output verbatim. `ditherlab braille photo.jpg -w 70`.
+2. **Art from an image** (photo, screenshot, logo): pick mode from the table
+   and run — or let the tool pick: `ditherlab auto photo.jpg --mode braille
+   -w 70` searches ~100 settings, scores each by how much structure survives,
+   and prints the best art plus its command. Paste output verbatim. Add
+   `--save-theme <name> --use-when "…"` when the result is worth keeping.
 3. **Banner text**: `ditherlab text "SHIP IT"` (`--style block|shadow|half|
    braille|quadrant`, `--frame round --title …`). Never hand-type block
    letters.
-4. **3D / spinning / "donut"**: `ditherlab 3d torus --rx 0.9 --ry 0.6 -w 70
-   --mode braille`; `--spin --frames 24 -o spin.gif` for animation;
-   `--mode shape` for a sketch. Other forms: script pixels (PGM) then encode
+4. **3D / spinning / "donut" / 3D logo**: `ditherlab 3d torus --rx 0.9
+   --ry 0.6 -w 70 --mode braille`; `--spin --frames 24 -o spin.gif`
+   animates; `--mode shape` sketches; `ditherlab 3d --text "GO" --ry 0.4`
+   extrudes letters; `--extrude logo.png` extrudes a bitmap; `--scene
+   "sphere s=1.1; box op=subtract s=0.8 ry=0.6; torus y=-1.4 s=0.5"`
+   composes objects with CSG (`op=union|subtract|intersect|smooth`,
+   `x= y= z= rx= ry= rz= s=`). Other forms: script pixels (PGM) then encode
    — the ten-line sphere in references/3d-and-shading.md.
-5. **Subject with no image** ("draw a cat"): do not type from imagination.
-   Find or generate a real image; else compute geometry into a P2 PGM and
-   encode; else, last resort, hand-draw following references/freehand.md
-   and the active theme's `freehand` rules, and say it is hand-drawn.
+5. **Subject with no image** ("draw a house", "a rocket", "a face"): do not
+   type from imagination. Describe it as geometry with the scene DSL and
+   render: `ditherlab draw scene.txt --mode braille -w 60` (primitives:
+   `rect circle ellipse line poly text`, units 0–100, `fill=` `stroke=`
+   `shade=sphere|cylinder`; `ditherlab draw --help-dsl` and `--example
+   house|rocket|face|cup|planet` show working scenes). If a real image of the
+   subject exists, use it instead. For something tiny (≤ 8 rows), check
+   `ditherlab gallery <name|tag>` for an exemplar and adapt it. Last resort:
+   hand-draw following references/freehand.md and the theme's `freehand`
+   rules, and say it is hand-drawn.
 6. **Video, webcam, GIF → animation**: `ditherlab play clip.mp4 -w 80 --mode
    braille --fps 12 -o out.gif` (or no `-o` to play in the terminal;
    `--demo` for a test). Web UI: drop a video / webcam → **record gif**.
@@ -81,6 +96,8 @@ Run every time, in order. Stop at the first step that resolves the task.
 | Sketch / line art | `shape` (stroke matching) or `edge`; `ascii --edges` | 60–100 |
 | Retro / pixel | `quadrant`, or `ansi -p gb|pico8|c64` | 60–100 |
 | Shareable image of text | any mode + `-o art.svg|.html|.png` | — |
+| Subject from description | `draw` (2D scene) or `3d --scene/--text` → any mode | 50–90 |
+| Tiny icon / mascot | `gallery <name>` exemplar, adapted | ≤ 12 |
 
 Tune, in order: `--contrast 0.2` flat → punchier; `--sharpen 0.6` mushy →
 crisp; `--invert` tones backwards; `--paper` light background; `-a atkinson`
@@ -101,6 +118,12 @@ adjustment; `references/3d-and-shading.md` for light and form.
   `braille`, `blocks`, or an exported `.svg/.html/.png`.
 - Respect the width column; wider than the medium wraps into noise.
 - A look the user approves gets saved as a theme before the turn ends.
+- When settings are in doubt, run `auto` before fiddling by hand; when the
+  subject is in doubt, describe geometry (`draw`, `3d --scene`) before
+  typing characters.
+- Exact-font output: if the destination font matters, export a glyph atlas
+  from the web UI (download ▾ → glyph atlas) and `ditherlab font <file>`;
+  `shape` and `render` then match that font's real glyphs.
 
 ## Example
 
@@ -131,10 +154,14 @@ $ ditherlab 3d sphere -w 46 --theme readme
   diagrams, failure table.
 - `references/themes.md` — schema, resolution order, `theme save`, config
   defaults, style-by-name workflow.
+- `gallery.json` (`ditherlab gallery`) — 30 exemplars with proportion/stroke
+  notes: animals, objects, symbols, UI sets, shaded sphere, isometric cube.
+- `scenes`: `ditherlab draw --example …` — five worked scene files to copy.
 
 ## Observable effect
 
 Every piece of art in a reply is preceded by the ditherlab command (or MCP
-call) that produced it, or is labeled hand-drawn with the theme/reference it
-followed; pasted art gets a `decode`; a liked look ends in `theme save`. The
-eval counts exactly this.
+call) that produced it — `auto` when settings were uncertain, `draw`/`3d`
+when the subject had no image — or is labeled hand-drawn with the gallery
+piece / theme / reference it followed; pasted art gets a `decode`; a liked
+look ends in `theme save`. The eval counts exactly this.

@@ -1,0 +1,11 @@
+# coffee cup
+size 100 100
+bg 0.04
+rect 22 36 46 44 fill=0.85 radius=4 shade=cylinder   # cup
+ellipse 45 36 23 6 fill=0.3                          # rim
+ellipse 45 36 18 4 fill=0.55                         # coffee
+ellipse 76 54 9 11 stroke=0.85 width=4               # handle
+rect 16 80 58 4 fill=0.4                             # saucer
+line 36 22 36 12 width=1.5 fill=0.35                 # steam
+line 45 20 45 8 width=1.5 fill=0.35
+line 54 22 54 12 width=1.5 fill=0.35

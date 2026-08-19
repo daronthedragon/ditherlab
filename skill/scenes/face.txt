@@ -1,0 +1,10 @@
+# a simple face
+size 100 100
+bg 0.03
+circle 50 52 38 fill=0.9 shade=sphere
+ellipse 36 44 6 4 fill=0.05                          # eyes
+ellipse 64 44 6 4 fill=0.05
+circle 36 44 2 fill=1
+circle 64 44 2 fill=1
+poly 50,52 46,64 54,64 stroke=0.3 width=1            # nose
+ellipse 50 72 14 5 fill=0.2                          # mouth

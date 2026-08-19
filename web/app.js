@@ -2,13 +2,13 @@
 "use strict";
 (() => {
   const $ = (id) => document.getElementById(id);
-  const core = DitherCore, codec = ArtCodec, Gif = GifEncoder;
+  const core = DitherCore, codec = ArtCodec, Gif = GifEncoder, Scene = DitherScene, Tune = DitherTune;
 
   // ------------------------------------------------ state
   const DEFAULTS = {
     mode: "braille", width: 100, aspect: 0.5, alg: "floyd-steinberg", strength: 1, threshold: 0.5,
     serpentine: true, charset: "classic", customCharset: "", palette: "", autoN: 8, customPalette: "",
-    edges: false, color: false, space: false, frame: "",
+    edges: false, color: false, space: false, frame: "", exactFont: false,
     brightness: 0, contrast: 0, gamma: 1, sharpen: 0, blur: 0, invert: false, paper: false,
   };
   const S = Object.assign({}, DEFAULTS);     // settings
@@ -67,7 +67,7 @@
     strength: ["strength", "num100"], threshold: ["threshold", "num100"], serpentine: ["serpentine", "bool"],
     charset: ["charset", "value"], customCharset: ["customCharset", "value"], palette: ["palette", "value"],
     autoN: ["autoN", "num"], customPalette: ["customPalette", "value"],
-    edges: ["edges", "bool"], color: ["color", "bool"], space: ["space", "bool"], frame: ["frame", "value"],
+    edges: ["edges", "bool"], color: ["color", "bool"], space: ["space", "bool"], frame: ["frame", "value"], exactFont: ["exactFont", "bool"],
     brightness: ["brightness", "num100"], contrast: ["contrast", "num100"], gamma: ["gamma", "num100"],
     sharpen: ["sharpen", "num100"], blur: ["blur", "num10"], invert: ["invert", "bool"], paper: ["paper", "bool"],
   };
@@ -121,6 +121,7 @@
     $("autoNRow").style.display = S.palette === "auto" ? "" : "none";
     $("customPalette").style.display = S.palette === "custom" ? "" : "none";
     $("edges").parentElement.style.display = m === "ascii" || m === "color" || m === "blocks" ? "" : "none";
+    $("exactFont").parentElement.style.display = m === "shape" ? "" : "none";
     $("color").parentElement.style.display = ["braille", "half", "quadrant", "sextant"].includes(m) ? "" : "none";
     $("space").parentElement.style.display = m === "braille" ? "" : "none";
     $("strength").parentElement.style.display = usesDither ? "" : "none";
@@ -160,7 +161,28 @@
       palette: paletteSpec(), edges: S.edges, color: S.color, space: S.space,
       brightness: S.brightness, contrast: S.contrast, gamma: S.gamma, sharpen: S.sharpen, blur: S.blur,
       invert: S.invert, paper: S.paper,
+      atlas: S.mode === "shape" && S.exactFont ? fontAtlas() : undefined,
     };
+  }
+  // Glyph atlas rendered from the actual display font (exact shape matching + export).
+  let ATLAS = null;
+  function fontAtlas() {
+    if (ATLAS) return ATLAS;
+    const cw = 8, ch = 16, cv = document.createElement("canvas"), ctx = cv.getContext("2d");
+    cv.width = cw; cv.height = ch;
+    const font = "14px " + getComputedStyle($("art")).fontFamily;
+    const glyphs = {};
+    for (let code = 32; code < 127; code++) {
+      const chr = String.fromCharCode(code);
+      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cw, ch);
+      ctx.fillStyle = "#fff"; ctx.font = font; ctx.textBaseline = "top"; ctx.fillText(chr, 0, 1);
+      const d = ctx.getImageData(0, 0, cw, ch).data;
+      let hex = "";
+      for (let y = 0; y < ch; y++) { let byte = 0; for (let x = 0; x < cw; x++) if (d[(y * cw + x) * 4] > 110) byte |= 0x80 >> x; hex += byte.toString(16).padStart(2, "0"); }
+      glyphs[chr] = hex;
+    }
+    ATLAS = { cell: [cw, ch], glyphs, font: getComputedStyle($("art")).fontFamily.split(",")[0].replace(/"/g, "").trim() };
+    return ATLAS;
   }
   function finish(text) { return S.frame ? codec.frame(text, { style: S.frame }) : text; }
 
@@ -190,6 +212,7 @@
     if (activeTab === "image") { renderImage(); return; }
     if (activeTab === "3d") { render3d(); return; }
     if (activeTab === "compare") { renderCompare(); return; }
+    if (activeTab === "scene") { renderScene(); return; }
     if (activeTab !== "art") return;
     if (inflight) { dirty = true; return; }
     inflight = true;
@@ -202,6 +225,7 @@
     if (activeTab === "image") { renderImage(); return; }
     if (activeTab === "3d") { render3d(); return; }
     if (activeTab === "compare") { renderCompare(); return; }
+    if (activeTab === "scene") { renderScene(); return; }
     if (activeTab !== "art") return;
     const t0 = performance.now();
     try { showArt(codec.render(image, artOpts()), performance.now() - t0); }
@@ -374,13 +398,36 @@
   }
   $("cmpRefresh").addEventListener("click", renderCompare);
 
+  // ------------------------------------------------ scene tab
+  Object.keys(Scene.EXAMPLES).forEach((k) => opt($("sceneExample"), k));
+  $("sceneSrc").value = Scene.EXAMPLES.house;
+  let lastSceneImg = null;
+  function renderScene() {
+    const t0 = performance.now();
+    try {
+      lastSceneImg = Scene.draw($("sceneSrc").value, { px: 4 });
+      const opts = artOpts(); opts.width = Math.min(opts.width, 120);
+      const art = finish(codec.render(lastSceneImg, opts));
+      const pre = $("sceneArt");
+      pre.classList.toggle("blocky", ["ansi", "half", "quadrant", "sextant"].includes(S.mode));
+      if (/\x1b\[/.test(art)) pre.innerHTML = ansiToHtml(art); else pre.textContent = art;
+      $("sceneInfo").textContent = lastSceneImg.width + "×" + lastSceneImg.height + " px scene → " + S.mode + " · " + (performance.now() - t0).toFixed(0) + " ms · ditherlab draw scene.txt --mode " + S.mode + " -w " + opts.width;
+    } catch (e) { $("sceneArt").textContent = "error: " + e.message; $("sceneInfo").textContent = e.message; }
+  }
+  $("sceneExample").addEventListener("change", () => { $("sceneSrc").value = Scene.EXAMPLES[$("sceneExample").value]; renderScene(); });
+  $("sceneSrc").addEventListener("input", () => { clearTimeout(pending); pending = setTimeout(renderScene, 200); });
+  $("sceneUse").addEventListener("click", () => { if (lastSceneImg) { stopMotion(); setImage(lastSceneImg, "scene"); document.querySelector('#tabs button[data-tab="art"]').click(); } });
+  $("sceneCopy").addEventListener("click", () => copyText(codec.stripAnsi($("sceneArt").textContent), $("sceneCopy")));
+
   // ------------------------------------------------ render: 3D
   let spinTimer = 0, spinT = 0, last3d = null;
   function render3d() {
     const shape = $("shape3d").value;
     const rx = Number($("rx").value) / 100 + spinT * 0.9, ry = Number($("ry").value) / 100 + spinT * 1.7;
     const t0 = performance.now();
-    const img = core.render3d({ shape, rx, ry, zoom: Number($("zoom3d").value) / 100, width: 200, height: 200 });
+    const txt3 = $("text3d").value.trim();
+    const objects = txt3 ? [{ shape: "text", field: Scene.textField(txt3), depth: 0.45 }] : null;
+    const img = core.render3d({ shape, objects, rx, ry, zoom: Number($("zoom3d").value) / 100, width: 200, height: 200 });
     last3d = img;
     const opts = artOpts(); opts.width = Math.min(opts.width, 120);
     let txt;
@@ -390,7 +437,7 @@
     if (/\x1b\[/.test(txt)) pre.innerHTML = ansiToHtml(txt); else pre.textContent = txt;
     $("info3d").textContent = shape + " · rx " + rx.toFixed(2) + " ry " + ry.toFixed(2) + " · " + S.mode + " · " + (performance.now() - t0).toFixed(0) + " ms · ditherlab 3d " + shape + " --rx " + rx.toFixed(2) + " --ry " + ry.toFixed(2) + " --mode " + S.mode + " -w " + opts.width;
   }
-  for (const id of ["shape3d", "rx", "ry", "zoom3d"]) $(id).addEventListener("input", () => { if (activeTab === "3d") render3d(); });
+  for (const id of ["shape3d", "rx", "ry", "zoom3d", "text3d"]) $(id).addEventListener("input", () => { if (activeTab === "3d") render3d(); });
   $("spin3d").addEventListener("change", () => {
     clearInterval(spinTimer);
     if ($("spin3d").checked) spinTimer = setInterval(() => { spinT += 0.04; if (activeTab === "3d") render3d(); }, 80);
@@ -604,6 +651,26 @@
     return parts.join(" ");
   }
   $("copyArt").addEventListener("click", () => copyText(codec.stripAnsi(lastArt), $("copyArt")));
+  $("autoBtn").addEventListener("click", async () => {
+    const mode = S.mode === "ansi" || S.mode === "color" ? "braille" : S.mode;
+    $("autoBtn").classList.add("busy"); $("autoBtn").textContent = "tuning…";
+    const base = {}; for (const k of ["charset", "palette", "paper", "invert", "aspect", "color", "edges", "space"]) { const o = artOpts(); if (o[k] !== undefined) base[k] = o[k]; }
+    const run = () => {
+      if (worker) { const id = ++workerSeq; return new Promise((res, rej) => { workerJobs.set(id, { resolve: res, reject: rej }); worker.postMessage({ id, kind: "tune", image: { data: image.data, width: image.width, height: image.height }, opts: { mode, width: S.width, base } }); }); }
+      const r = Tune.tune(image, { mode, width: S.width, base }); return Promise.resolve({ best: r.best && { opts: r.best.opts, score: r.best.score }, tried: r.tried });
+    };
+    try {
+      const r = await run();
+      if (r.best) {
+        const o = r.best.opts;
+        Object.assign(S, { mode, alg: o.alg, contrast: o.contrast, sharpen: o.sharpen, threshold: o.threshold, strength: o.strength });
+        if (o.charset) { S.charset = codec.CHARSETS[o.charset] ? o.charset : S.charset; }
+        syncAll(); markPreset(null); render();
+        toast("auto: best of " + r.tried + " · score " + r.best.score.toFixed(3) + " · " + o.alg + " c" + o.contrast + " s" + o.sharpen);
+      }
+    } catch (e) { toast("auto failed: " + e.message); }
+    $("autoBtn").classList.remove("busy"); $("autoBtn").textContent = "auto ✦";
+  });
   $("copyCli").addEventListener("click", () => copyText(cliCommand(), $("copyCli"), "CLI copied"));
   $("dlMenuBtn").addEventListener("click", (e) => { e.stopPropagation(); $("dlMenuBtn").parentElement.classList.toggle("open"); });
   document.addEventListener("click", () => $("dlMenuBtn").parentElement.classList.remove("open"));
@@ -615,6 +682,7 @@
       else if (kind === "html") download(base + ".html", codec.toHtml(lastArt, { paper: S.paper, fontSize: 12 }), "text/html");
       else if (kind === "svg") download(base + ".svg", codec.toSvg(lastArt, { paper: S.paper, fontSize: 12 }), "image/svg+xml");
       else if (kind === "png") artToCanvas(lastArt, { paper: S.paper }).toBlob((blob) => download(base + ".png", blob));
+      else if (kind === "atlas") { const a = fontAtlas(); download("font-" + a.font.replace(/\s+/g, "-").toLowerCase() + ".json", JSON.stringify(a), "application/json"); toast("atlas of " + a.font + " — install with: ditherlab font <file>"); }
     });
   }
 
@@ -773,7 +841,7 @@
   }
 
   // ------------------------------------------------ go
-  window.__ditherlab = { render, renderImage, renderBanner, doDecode, renderCompare, render3d, renderThemes, state: S, applyPreset, artOpts, cliCommand, core, codec, setImage };
+  window.__ditherlab = { render, renderImage, renderBanner, doDecode, renderCompare, render3d, renderThemes, renderScene, fontAtlas, state: S, applyPreset, artOpts, cliCommand, core, codec, scene: Scene, tune: Tune, setImage };
   decodeState();
   syncAll();
   $("art").style.fontSize = $("zoom").value + "px";

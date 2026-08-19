@@ -25,6 +25,21 @@ Then pick the output family like any other image: `braille` for detail,
 `shape` for a pen sketch, `ansi` for color, `ascii --theme readme` for a
 README.
 
+### Scenes, CSG, and extruded text
+
+```
+ditherlab 3d --text "HI" --ry 0.4 -w 60 --mode braille          # extruded 5x7 letters
+ditherlab 3d --extrude logo.png --depth 0.3 --rx 0.3              # any bitmap, thresholded
+ditherlab 3d --scene "sphere s=1.1; box op=subtract s=0.8 rx=0.4 ry=0.6; torus op=union y=-1.4 s=0.5"
+```
+
+Scene objects are one per line or `;`-separated: `<shape> x= y= z= rx= ry=
+rz= s= (or sx= sy= sz=) op=union|subtract|intersect|smooth k= color=#hex`.
+`text "…" depth=` and `bitmap name` are shapes too. Global `--rx --ry --rz`
+rotate the whole scene (so `--spin` spins compositions), soft shadows are on
+by default. `subtract` carves (a sphere minus a box gives a dented ball),
+`smooth k=0.3` blends (metaball look), `intersect` keeps the overlap.
+
 ## 2. Anything else: script the pixels, then encode
 
 A PGM is a text file any language can write. Shade by the surface normal,

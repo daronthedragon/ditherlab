@@ -318,12 +318,32 @@ const ArtCodec = (() => {
     return GLYPHS;
   }
 
+  // Build a glyph table (for shape matching / rasterizing) from an atlas
+  // { cell: [w, h], glyphs: { "A": "hex…" } } — each glyph is h rows of w bits,
+  // packed MSB-first into hex (rows padded to whole bytes).
+  function atlasTable(atlas) {
+    const [cw, ch] = atlas.cell, bytesPerRow = Math.ceil(cw / 8);
+    const out = [];
+    for (const chr of Object.keys(atlas.glyphs)) {
+      const hex = atlas.glyphs[chr], on = [];
+      for (let y = 0; y < ch; y++)
+        for (let x = 0; x < cw; x++) {
+          const byteIdx = y * bytesPerRow + (x >> 3), byte = parseInt(hex.substr(byteIdx * 2, 2), 16) || 0;
+          if (byte & (0x80 >> (x & 7))) on.push(y * cw + x);
+        }
+      out.push({ ch: chr, on, ink: on.length });
+    }
+    return { cw, ch, glyphs: out };
+  }
+
   // Structure-aware ASCII: each 6×8 cell picks the glyph whose bitmap best
   // matches the local pixels (least squares), so edges and curves become the
   // strokes that actually look like them — not just a density ramp.
   function renderShape(img, opts) {
     opts = opts || {};
-    const { sw, sh } = gridFor(img, opts.width || 80, 6, 8, opts.aspect, opts.exact);
+    const atlas = opts.atlas ? atlasTable(opts.atlas) : null;
+    const CW = atlas ? atlas.cw : 6, CH = atlas ? atlas.ch : 8;
+    const { sw, sh } = gridFor(img, opts.width || 80, CW, CH, opts.aspect, opts.exact);
     const g = prepGray(img, opts, sw, sh);
     // Shape matching on a flat mid-gray yields nothing; mix in a dithered
     // target so tone survives where there is no structure to follow.
@@ -332,25 +352,25 @@ const ArtCodec = (() => {
       const d = core.ditherGray(g, ditherOpts(Object.assign({}, opts, { alg: opts.alg === "none" ? "floyd-steinberg" : opts.alg || "floyd-steinberg" }), 2));
       for (let i = 0; i < g.data.length; i++) g.data[i] = g.data[i] * (1 - mix) + d.data[i] * mix;
     }
-    let glyphs = glyphTable();
-    if (!opts.charset) glyphs = glyphs.filter((gl) => !/[A-Z]/.test(gl.ch)); // letters read as text, not texture
+    let glyphs = atlas ? atlas.glyphs : glyphTable();
+    if (!opts.charset) glyphs = glyphs.filter((gl) => !/[A-Za-z]/.test(gl.ch)); // letters read as text, not texture
     if (opts.charset) { // restrict candidates to a ramp's characters (+ space)
       const allow = new Set([...resolveCharset(opts.charset)].map((c) => (FONT[c] ? c : c.toUpperCase())));
       allow.add(" ");
       const sub = glyphs.filter((gl) => allow.has(gl.ch));
       if (sub.length >= 2) glyphs = sub;
     }
-    const cols = sw / 6, rows = sh / 8;
+    const cols = sw / CW, rows = sh / CH;
     const lines = [];
-    const cell = new Float32Array(48);
+    const cell = new Float32Array(CW * CH);
     for (let cy = 0; cy < rows; cy++) {
       let line = "";
       for (let cx = 0; cx < cols; cx++) {
         let sumSq = 0;
-        for (let y = 0; y < 8; y++)
-          for (let x = 0; x < 6; x++) {
-            const v = g.data[(cy * 8 + y) * sw + cx * 6 + x];
-            cell[y * 6 + x] = v; sumSq += v * v;
+        for (let y = 0; y < CH; y++)
+          for (let x = 0; x < CW; x++) {
+            const v = g.data[(cy * CH + y) * sw + cx * CW + x];
+            cell[y * CW + x] = v; sumSq += v * v;
           }
         // SSE = Σv² − 2Σ(v·b) + Σb  → minimize (Σb − 2·Σ over glyph pixels)
         let best = " ", bestScore = sumSq;
@@ -598,7 +618,9 @@ const ArtCodec = (() => {
   // bars, and the 5×7 font for printable ASCII. Unknown glyphs use density.
   function rasterize(text, opts) {
     opts = opts || {};
-    const scale = Math.max(1, opts.scale | 0 || 1), CW = 6, CH = 12;
+    const atlas = opts.atlas ? atlasTable(opts.atlas) : null;
+    const atlasMap = atlas ? new Map(atlas.glyphs.map((g) => [g.ch, g])) : null;
+    const scale = Math.max(1, opts.scale | 0 || 1), CW = atlas ? atlas.cw : 6, CH = atlas ? atlas.ch : 12;
     const lines = String(text).replace(/\r/g, "").split("\n");
     while (lines.length && stripAnsi(lines[lines.length - 1]).trim() === "") lines.pop();
     const cols = Math.max.apply(null, lines.map((l) => [...stripAnsi(l)].length).concat([1]));
@@ -613,45 +635,47 @@ const ArtCodec = (() => {
       mask.fill(0);
       const cp = ch.codePointAt(0);
       const fillRect = (x0, y0, x1, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) mask[y * CW + x] = 1; };
+      const hw = CW / 2, qh = CH / 4, hh = CH / 2, th = CH / 3;
       if (cp >= 0x2800 && cp <= 0x28ff) {
-        const bits = cp - 0x2800;
+        const bits = cp - 0x2800, dot = Math.max(1, Math.floor(Math.min(hw, qh) * 0.7));
         for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 2; dx++)
-          if (bits & BRAILLE_BITS[dy][dx]) fillRect(dx * 3, dy * 3, dx * 3 + 2, dy * 3 + 2);
+          if (bits & BRAILLE_BITS[dy][dx]) fillRect(Math.round(dx * hw), Math.round(dy * qh), Math.round(dx * hw) + dot, Math.round(dy * qh) + dot);
         return;
       }
       const q = QUADRANTS.indexOf(ch);
       if (q > 0) {
-        if (q & 1) fillRect(0, 0, 3, 6); if (q & 2) fillRect(3, 0, 6, 6);
-        if (q & 4) fillRect(0, 6, 3, 12); if (q & 8) fillRect(3, 6, 6, 12);
+        if (q & 1) fillRect(0, 0, Math.round(hw), Math.round(hh)); if (q & 2) fillRect(Math.round(hw), 0, CW, Math.round(hh));
+        if (q & 4) fillRect(0, Math.round(hh), Math.round(hw), CH); if (q & 8) fillRect(Math.round(hw), Math.round(hh), CW, CH);
         return;
       }
       const sx = sextantBits(cp);
       if (sx > 0 && cp >= 0x1fb00) {
         let bit = 1;
         for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 2; dx++, bit <<= 1)
-          if (sx & bit) fillRect(dx * 3, dy * 4, dx * 3 + 3, dy * 4 + 4);
+          if (sx & bit) fillRect(Math.round(dx * hw), Math.round(dy * th), Math.round((dx + 1) * hw), Math.round((dy + 1) * th));
         return;
       }
-      if (ch === "░" || ch === "▒" || ch === "▓") {
-        const dens = ch === "░" ? 1 : ch === "▒" ? 2 : 3;
+      if (ch === "\u2591" || ch === "\u2592" || ch === "\u2593") {
+        const dens = ch === "\u2591" ? 1 : ch === "\u2592" ? 2 : 3;
         for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
           const k = ((x >> 1) + (y >> 1)) & 3;
           if ((dens === 1 && k === 0) || (dens === 2 && (k & 1) === 0) || (dens === 3 && k !== 3)) mask[y * CW + x] = 1;
         }
         return;
       }
-      const bar = "▁▂▃▄▅▆▇█".indexOf(ch);
-      if (bar >= 0 && ch !== "▄" && ch !== "█") { fillRect(0, CH - Math.round(((bar + 1) * CH) / 8), CW, CH); return; }
+      const bar = "\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588".indexOf(ch);
+      if (bar >= 0 && ch !== "\u2584" && ch !== "\u2588") { fillRect(0, CH - Math.round(((bar + 1) * CH) / 8), CW, CH); return; }
+      if (atlasMap && atlasMap.has(ch)) { for (const i of atlasMap.get(ch).on) mask[i] = 1; return; }
       let glyphCh = ch;
       if (!FONT[glyphCh]) glyphCh = ch.toUpperCase();
       if (FONT[glyphCh]) {
         const gl = FONT[glyphCh];
-        for (let y = 0; y < CH; y++) {
-          const bit = Math.min(6, Math.floor((y * 7) / 10)); // glyph spans the top 10 rows
-          if (y >= 10) break;
-          for (let x = 0; x < CW; x++) {
-            const col = Math.min(4, Math.floor((x * 5) / 6));
-            if (x < 5 && gl[col] & (1 << bit)) mask[y * CW + x] = 1;
+        const gh = Math.max(7, Math.round(CH * 0.83)), gw = Math.max(5, Math.round(CW * 0.83)); // glyph box inside the cell
+        for (let y = 0; y < gh && y < CH; y++) {
+          const bit = Math.min(6, Math.floor((y * 7) / gh));
+          for (let x = 0; x < gw && x < CW; x++) {
+            const col = Math.min(4, Math.floor((x * 5) / gw));
+            if (gl[col] & (1 << bit)) mask[y * CW + x] = 1;
           }
         }
         return;
@@ -896,7 +920,7 @@ const ArtCodec = (() => {
     CHARSETS, MODES, MODE_INFO, BANNER_STYLES, QUADRANTS,
     resolveCharset, gridFor, imageFromGray, edgeStrokes,
     renderAscii, renderShape, renderBraille, renderHalfMono, renderQuadrant, renderSextant,
-    renderAnsi, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, glyphTable,
+    renderAnsi, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, glyphTable, atlasTable,
     textBitmap, renderBanner, render,
     stripAnsi, parseAnsiLine, toHtml, toSvg, xterm256,
     detectKind, decodeBraille, decodeQuadrant, decodeSextant, decodeRamp, decodeAnsi, decode,

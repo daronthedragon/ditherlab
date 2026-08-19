@@ -9,12 +9,19 @@ const codec = require("../src/artcodec.js");
 const io = require("../src/imageio.js");
 const themes = require("../src/themes.js");
 const Gif = require("../src/gif.js");
+const scene = require("../src/scene.js");
+const tune = require("../src/tune.js");
 
 const HELP = `ditherlab — dithering & ASCII art, both directions
 
 Usage:
   ditherlab <mode> <image> [options]     text art. modes: ${codec.MODES.join(" ")}
   ditherlab 3d [shape] [options]         ray-marched primitive → text art. shapes: ${core.SHAPES.join(" ")}
+                                         --text "HI" extrudes letters; --extrude logo.png extrudes an image;
+                                         --scene "sphere s=1.1; box op=subtract" composes (CSG, transforms)
+  ditherlab draw <scene.txt|-> [options] 2D scene DSL (rect circle ellipse line poly text) → any mode
+                                         --example house|rocket|face|cup|planet   (ditherlab draw --help-dsl)
+  ditherlab auto <image> [options]       search dither settings for the best structural match; --save-theme <name>
   ditherlab play <video|gif> [options]   animate in the terminal, or -o out.gif / out.txt (needs ffmpeg)
   ditherlab dither <image> -o out.png    dithered / palette-quantized image file
   ditherlab decode [art.txt] -o out.png  art → source pixels (auto-detects; stdin if no file)
@@ -22,6 +29,8 @@ Usage:
   ditherlab undither <image> -o out.png  blur a dithered image back into tones
   ditherlab text "MESSAGE" [options]     5x7 banner text
   ditherlab themes | theme <cmd>         list / show / save / remove themes (see below)
+  ditherlab gallery [name|tag]           hand-authored exemplars (cat, rocket, house, frames, …); --render -o x.png
+  ditherlab font <atlas.json>            install a glyph atlas (exported from the web UI) for exact-font shape/render
   ditherlab demo [mode]                  render the built-in test scene, no image needed
   ditherlab info                         list modes, algorithms, charsets, palettes, glyph densities
   ditherlab serve [port]                 open the local web UI
@@ -55,6 +64,10 @@ Options:
       --style <s>     text: ${codec.BANNER_STYLES.join(" | ")}
       --char <c>      text: ink character for block/shadow (default █)
       --rx --ry --rz  3d: rotation in radians   --zoom <n>   --spin  (play: animate)   --shininess <n>
+      --text <s>      3d: extrude banner text   --extrude <img>  3d: extrude a bitmap   --scene <spec>  --depth <n>
+      --px <n>        draw: pixels per scene unit (default 4)
+      --budget <n>    auto: max candidates (default all ~100)   --save-theme <name>  --use-when "…"
+      --atlas <file>  use a glyph atlas for shape/render (default ~/.ditherlab/font.json if present)
       --fps <n>       play: frames per second (default 10)   --frames <n>  cap   --loop  repeat
       --demo          built-in test scene instead of an image file (play --demo animates it)
   -h, --help          this help
@@ -75,8 +88,8 @@ function fail(msg) {
 function parseArgs(argv) {
   const opts = { _: [] };
   const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help" };
-  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop"]);
-  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "levels", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames"]);
+  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl"]);
+  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "levels", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget"]);
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
     if (a === "--") { opts._.push(...argv.slice(i + 1)); break; }
@@ -101,9 +114,19 @@ const RENDER_KEYS = ["width", "alg", "charset", "strength", "paper", "invert", "
   "brightness", "contrast", "gamma", "sharpen", "blur", "threshold", "seed", "aspect", "palette", "mode"];
 
 // explicit flags < theme < config defaults, resolved by themes.resolveOptions
+let ATLAS = null;
+function loadAtlas(opts) {
+  const file = opts.atlas || path.join(themes.HOME, "font.json");
+  if (ATLAS === null) {
+    ATLAS = false;
+    try { if (fs.existsSync(file)) { const a = JSON.parse(fs.readFileSync(file, "utf8")); if (a && a.cell && a.glyphs) ATLAS = a; } } catch (e) { ATLAS = false; }
+  }
+  return ATLAS || undefined;
+}
 function renderOpts(opts, mode) {
   const explicit = {};
   for (const k of RENDER_KEYS) if (opts[k] !== undefined) explicit[k] = opts[k];
+  explicit.atlas = loadAtlas(opts);
   if (opts["no-serpentine"]) explicit.serpentine = false;
   if (mode) explicit.mode = mode;
   let out;
@@ -209,20 +232,97 @@ async function main() {
   }
 
   if (cmd === "3d") {
-    const shape = opts._[0] || "torus";
-    if (!core.SHAPES.includes(shape)) fail("shape must be one of: " + core.SHAPES.join(", "));
     const ropts = renderOpts(opts);
     const mode = ropts.mode || "braille";
-    const scene = (t) => core.render3d({
-      shape, rx: (opts.rx || 0) + (opts.spin ? t * 0.9 : 0), ry: (opts.ry || 0) + (opts.spin ? t * 1.7 : 0), rz: opts.rz || 0,
-      zoom: opts.zoom, shininess: opts.shininess, width: 240, height: 240,
+    let objects = null;
+    if (opts.text) objects = [{ shape: "text", field: scene.textField(String(opts.text)), depth: opts.depth || 0.45 }];
+    else if (opts.extrude) objects = [{ shape: "bitmap", field: scene.bitmapField(io.loadImage(opts.extrude), opts.threshold), depth: opts.depth || 0.35 }];
+    else if (opts.scene) {
+      objects = scene.parse3d(fs.existsSync(opts.scene) ? fs.readFileSync(opts.scene, "utf8") : opts.scene);
+      for (const o of objects) {
+        if (o.shape === "text") o.field = scene.textField(String(o.text));
+        if (o.shape === "bitmap") o.field = scene.bitmapField(io.loadImage(o.name), o.threshold);
+      }
+    }
+    const shape = objects ? "scene" : (opts._[0] || "torus");
+    if (!objects && !core.SHAPES.includes(shape)) fail("shape must be one of: " + core.SHAPES.join(", ") + " — or use --text / --extrude / --scene");
+    const renderScene = (t) => core.render3d({
+      shape, objects, rx: (opts.rx || 0) + (opts.spin ? t * 0.9 : 0), ry: (opts.ry || 0) + (opts.spin ? t * 1.7 : 0), rz: opts.rz || 0,
+      zoom: opts.zoom, shininess: opts.shininess, width: 240, height: 240, shadows: !opts["no-shadows"],
     });
     if (opts.spin) {
       const total = opts.frames || 48;
-      await playFrames((n) => Promise.resolve(n < total || (!opts.out && opts.loop) ? scene((n % total) / total * Math.PI * 2 / 1.7) : null), Object.assign({}, opts, { frames: opts.out || !opts.loop ? total : 0 }), mode);
+      await playFrames((n) => Promise.resolve(n < total || (!opts.out && opts.loop) ? renderScene((n % total) / total * Math.PI * 2 / 1.7) : null), Object.assign({}, opts, { frames: opts.out || !opts.loop ? total : 0 }), mode);
       return;
     }
-    emit(codec.render(scene(0), Object.assign(ropts, { mode })), opts, { mode, shape });
+    emit(codec.render(renderScene(0), Object.assign(ropts, { mode })), opts, { mode, shape });
+    return;
+  }
+
+  if (cmd === "draw") {
+    if (opts["help-dsl"]) {
+      process.stdout.write(fs.readFileSync(path.join(__dirname, "..", "src", "scene.js"), "utf8").split("\n").slice(1, 22).map((l) => l.replace(/^ \* ?/, "")).join("\n") + "\nExamples: " + Object.keys(scene.EXAMPLES).join(" ") + "\n\n" + scene.EXAMPLES.house + "\n");
+      return;
+    }
+    let src;
+    if (opts.example) { src = scene.EXAMPLES[opts.example]; if (!src) fail("examples: " + Object.keys(scene.EXAMPLES).join(", ")); }
+    else if (opts._[0] && opts._[0] !== "-") src = fs.readFileSync(opts._[0], "utf8");
+    else if (opts.demo) src = scene.EXAMPLES.house;
+    else src = readStdin();
+    const img = scene.draw(src, { px: opts.px || 4 });
+    const ropts = renderOpts(opts);
+    if (opts.out && /\.(png|ppm|pgm)$/i.test(opts.out) && !ropts.mode) { io.saveImage(opts.out, img); process.stderr.write("wrote " + opts.out + " (" + img.width + "x" + img.height + " scene render)\n"); return; }
+    emit(codec.render(img, Object.assign(ropts, { mode: ropts.mode || "ascii" })), opts, { mode: ropts.mode || "ascii" });
+    return;
+  }
+
+  if (cmd === "auto") {
+    const img = getImage(opts, "auto-tuning");
+    const ropts = renderOpts(opts);
+    const mode = ropts.mode || "braille";
+    const base = {}; for (const k of ["charset", "palette", "paper", "invert", "aspect", "color", "edges", "space", "atlas"]) if (ropts[k] !== undefined) base[k] = ropts[k];
+    let lastPct = -1;
+    const r = tune.tune(img, { mode, width: ropts.width || 80, budget: opts.budget, base, onProgress: opts.json ? null : (i, n) => { const pct = Math.floor((i / n) * 10); if (pct !== lastPct) { lastPct = pct; process.stderr.write("\r" + "tuning " + i + "/" + n); } } });
+    if (!opts.json) process.stderr.write("\r" + " ".repeat(30) + "\r");
+    if (!r.best) fail("no candidate rendered");
+    const describe = (c) => { const o = c.opts; return ["ditherlab", mode, opts.demo ? "--demo" : JSON.stringify(opts._[0]), "-w", o.width, "-a", o.alg, "--contrast", o.contrast, "--sharpen", o.sharpen, "--threshold", o.threshold, o.strength !== 1 ? "--strength " + o.strength : "", o.charset ? "-c " + o.charset : ""].filter((x) => x !== "").join(" "); };
+    if (opts["save-theme"]) {
+      const o = r.best.opts, settings = { mode, width: o.width, alg: o.alg, contrast: o.contrast, sharpen: o.sharpen, threshold: o.threshold };
+      if (o.strength !== 1) settings.strength = o.strength; if (o.charset) settings.charset = o.charset;
+      themes.save({ name: opts["save-theme"], description: opts.desc || ("auto-tuned on " + (opts.demo ? "the demo scene" : path.basename(opts._[0])) + " (score " + r.best.score.toFixed(3) + ")"), use_when: opts["use-when"] || "", settings, example_command: describe(r.best) });
+      process.stderr.write("saved theme '" + opts["save-theme"] + "'\n");
+    }
+    if (opts.json) { process.stdout.write(JSON.stringify({ best: { score: r.best.score, settings: r.best.opts, command: describe(r.best), text: decorate(r.best.art, opts) }, top: r.top.map((c) => ({ score: c.score, lum: c.lum, edge: c.edge, command: describe(c) })), tried: r.tried }) + "\n"); return; }
+    process.stderr.write("tried " + r.tried + " · best " + r.best.score.toFixed(3) + " (lum " + r.best.lum.toFixed(2) + ", edge " + r.best.edge.toFixed(2) + ")\n" + r.top.map((c, i) => "  " + (i + 1) + ". " + c.score.toFixed(3) + "  " + describe(c)).join("\n") + "\n");
+    // Re-render at full size with the winning settings.
+    emit(codec.render(img, Object.assign({}, r.best.opts, { width: ropts.width || 80 })), opts, { mode, score: r.best.score });
+    return;
+  }
+
+  if (cmd === "gallery") {
+    const gal = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "skill", "gallery.json"), "utf8")).pieces;
+    const q = opts._[0];
+    if (!q) {
+      for (const k of Object.keys(gal)) process.stdout.write(k.padEnd(16) + (gal[k].tags || []).join(",").padEnd(22) + (gal[k].notes || "").slice(0, 70) + "\n");
+      process.stdout.write("\nditherlab gallery <name>   ·   ditherlab gallery <tag>   ·   --render -o x.png\n");
+      return;
+    }
+    const names = gal[q] ? [q] : Object.keys(gal).filter((k) => (gal[k].tags || []).includes(q));
+    if (!names.length) fail("no piece or tag named " + q);
+    const text = names.map((k) => (names.length > 1 ? "# " + k + "\n" : "") + gal[k].art.replace(/\n$/, "")).join("\n\n");
+    if (opts.render || (opts.out && /\.png$/i.test(opts.out))) { const dest = opts.out || q + ".png"; io.saveImage(dest, codec.rasterize(text, { scale: opts.scale || 3, atlas: loadAtlas(opts) })); process.stderr.write("wrote " + dest + "\n"); return; }
+    emit(text + (names.length === 1 && gal[q].notes && !opts.json ? "\n# " + gal[q].notes : ""), opts, { names });
+    return;
+  }
+
+  if (cmd === "font") {
+    const file = opts._[0];
+    if (!file) fail("font <atlas.json>  (export one from the web UI: Text art → download ▾ → glyph atlas)");
+    const a = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (!a.cell || !a.glyphs) fail("not an atlas: needs {cell:[w,h], glyphs:{…}}");
+    fs.mkdirSync(themes.HOME, { recursive: true });
+    fs.writeFileSync(path.join(themes.HOME, "font.json"), JSON.stringify(a));
+    process.stdout.write("installed atlas " + a.cell.join("x") + " with " + Object.keys(a.glyphs).length + " glyphs → " + path.join(themes.HOME, "font.json") + "\n");
     return;
   }
 
@@ -357,6 +457,8 @@ async function main() {
     lines.push("banner:     styles " + codec.BANNER_STYLES.join(" ") + "; 5x7 font, A-Z 0-9 punctuation");
     lines.push("frames:     " + Object.keys(codec.FRAMES).join(" "));
     lines.push("themes:     " + themes.all().map((t) => t.name).join(" "));
+    lines.push("scenes:     draw --example " + Object.keys(scene.EXAMPLES).join("|") + "  (ditherlab draw --help-dsl)");
+    lines.push("gallery:    " + Object.keys(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "skill", "gallery.json"), "utf8")).pieces).join(" "));
     lines.push("outputs:    .txt .ans .html .svg .png (text modes)  .png .ppm .pgm (dither/decode/undither)  .gif (play/render)");
     const dens = codec.glyphTable().slice().sort((a, b) => a.ink - b.ink).map((g) => g.ch + ":" + g.ink);
     lines.push("glyph ink (5x7 font, least→most, of 35 px): " + dens.join(" "));

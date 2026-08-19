@@ -86,7 +86,28 @@ column, and nothing is wider than 8 columns.
 | a face / logo reads wrong | wrong proportions | render a reference with `ditherlab shape` or `edge` and trace its proportions |
 | box borders misalign | full-width/emoji glyphs inside | ASCII or box-drawing only inside frames |
 
-## 7. The honest shortcut
+## 7. Exemplars and the scene DSL
+
+`ditherlab gallery` lists 30 small pieces with notes (tags: animal object
+symbol ui 3d tiny small). Read the note, copy the proportions, change the
+subject. For anything that is really a picture, describe it as geometry
+instead of typing it:
+
+```
+size 100 80
+bg 0.05
+circle 82 16 9 fill=1 shade=sphere        # sun
+rect 22 38 50 26 fill=0.75                # walls
+poly 18,38 47,14 76,38 fill=0.55          # roof
+rect 43 48 9 16 fill=0.15                 # door
+```
+
+`ditherlab draw house.txt --mode ascii -w 60` turns that into art in any
+mode; `--example house|rocket|face|cup|planet` are full worked scenes.
+Units are 0–100 on both axes; shapes render in painter's order; `shade=`
+gives a circle sphere lighting or a rect cylinder lighting.
+
+## 8. The honest shortcut
 
 If a subject can be photographed, drawn as geometry, or rendered in 3D, it
 should be: make pixels, then `ditherlab`. Use `shape` or `edge` mode output

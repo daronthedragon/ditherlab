@@ -1,0 +1,240 @@
+{
+  "_comment": "Hand-authored exemplars: small, honest, proportion-checked (cell aspect 1:2). Agents use them as references for silhouette and stroke style, not as things to copy wholesale. ditherlab gallery [name] prints them; ditherlab gallery --render name -o x.png shows one as a picture.",
+  "pieces": {
+    "cat": {
+      "tags": [
+        "animal",
+        "face",
+        "tiny"
+      ],
+      "notes": "ears /\\, eyes single glyphs, whiskers as = ; symmetric about column 5",
+      "art": " /\\_/\\\n( o.o )\n > ^ <\n"
+    },
+    "cat-sitting": {
+      "tags": [
+        "animal",
+        "small"
+      ],
+      "notes": "body is a ( ) curve, tail as a curl ; 9 columns wide, 6 rows",
+      "art": "  /\\_/\\  \n ( o o ) \n (  =^= )\n  (    ) \n  (    ) \n (______)~\n"
+    },
+    "dog": {
+      "tags": [
+        "animal",
+        "face",
+        "tiny"
+      ],
+      "notes": "floppy ears hang outside the face as ( ); nose is a small v; 12 columns wide, 7 rows",
+      "art": "  __      __ \n (  \\____/  )\n  \\  ^  ^  / \n   )  o o  ( \n  (    v    )\n   \\ \\__/ /  \n    \\_____/  \n"
+    },
+    "owl": {
+      "tags": [
+        "animal",
+        "tiny"
+      ],
+      "notes": "eyes are parentheses around letters; feet as ^^",
+      "art": " ,___,\n (O,O)\n /)_)\n  \"\"\n"
+    },
+    "bird": {
+      "tags": [
+        "animal",
+        "tiny"
+      ],
+      "notes": "a bird is mostly a beak and a wing stroke",
+      "art": "   __\n__( o)>\n\\ <_. )\n `---'\n"
+    },
+    "fish": {
+      "tags": [
+        "animal",
+        "tiny"
+      ],
+      "notes": "tail is < , body is <><",
+      "art": "><(((('>\n"
+    },
+    "bunny": {
+      "tags": [
+        "animal",
+        "tiny"
+      ],
+      "notes": "ears are two ( ) columns; keep the face 5 wide",
+      "art": " (\\_/)\n ( ._.)\n c(\")(\")\n"
+    },
+    "mouse": {
+      "tags": [
+        "animal",
+        "tiny"
+      ],
+      "art": "  <:3 )~~~\n"
+    },
+    "bear": {
+      "tags": [
+        "animal",
+        "face",
+        "tiny"
+      ],
+      "notes": "round ears as ʕ ʔ need Unicode; ASCII fallback uses ( )",
+      "art": "ʕ•ᴥ•ʔ\n"
+    },
+    "heart": {
+      "tags": [
+        "symbol",
+        "tiny"
+      ],
+      "notes": "two bumps then a V; 9 wide 4 tall because cells are 1:2",
+      "art": " __   __ \n/  \\_/  \\\n\\       /\n `\\   /'\n   `v'\n"
+    },
+    "star": {
+      "tags": [
+        "symbol",
+        "tiny"
+      ],
+      "art": "    ,\n   / \\\n_.'   '._\n'-._ _.-'\n   | |\n  /   \\\n"
+    },
+    "sun": {
+      "tags": [
+        "symbol",
+        "tiny"
+      ],
+      "notes": "rays alternate | / - \\ ; disc is a parenthesized circle",
+      "art": "  \\ | /\n-- (O) --\n  / | \\\n"
+    },
+    "moon": {
+      "tags": [
+        "symbol",
+        "tiny"
+      ],
+      "notes": "crescent: the outer arc is drawn, the inner arc is the empty side",
+      "art": "    _..\n  .'   \\\n /      |\n |      /\n  `.__.'\n"
+    },
+    "cloud": {
+      "tags": [
+        "symbol",
+        "tiny"
+      ],
+      "art": "   .--.\n.-(    ).\n(___.__)__)\n"
+    },
+    "house": {
+      "tags": [
+        "object",
+        "small"
+      ],
+      "notes": "roof slopes one column per row with / \\; walls | ; door as [ ]",
+      "art": "      /\\\n     /  \\\n    /    \\\n   /______\\\n   |  __  |\n   | |  | |\n   |_|__|_|\n"
+    },
+    "tree": {
+      "tags": [
+        "object",
+        "small"
+      ],
+      "notes": "three tiers of increasing width, trunk as ||",
+      "art": "   *\n  /_\\\n /___\\\n/_____\\\n   ||\n"
+    },
+    "rocket": {
+      "tags": [
+        "object",
+        "small"
+      ],
+      "notes": "symmetric about one column; fins as / \\ ; flame as ^^",
+      "art": "   /\\\n  /  \\\n  |  |\n  |  |\n /|  |\\\n/_|__|_\\\n  /  \\\n  ^^^^\n"
+    },
+    "car": {
+      "tags": [
+        "object",
+        "small"
+      ],
+      "notes": "cabin is a trapezoid; wheels are ( ) at the bottom corners",
+      "art": "     ______\n  __/  |   \\___\n |___________|_|\n   (O)     (O)\n"
+    },
+    "coffee": {
+      "tags": [
+        "object",
+        "tiny"
+      ],
+      "notes": "steam as ) ( ; cup with a ) handle",
+      "art": "  ) (\n ( ) )\n.-----.\n|     |)\n|     |\n`-----'\n"
+    },
+    "laptop": {
+      "tags": [
+        "object",
+        "small"
+      ],
+      "art": " ________\n|  ____  |\n| |    | |\n| |____| |\n|________|\n/__________\\\n"
+    },
+    "skull": {
+      "tags": [
+        "symbol",
+        "tiny"
+      ],
+      "art": "  .---.\n / o o \\\n(   ^   )\n \\ === /\n  `---'\n"
+    },
+    "key": {
+      "tags": [
+        "object",
+        "tiny"
+      ],
+      "art": " .--.\n( () )=====o\n `--'\n"
+    },
+    "umbrella": {
+      "tags": [
+        "object",
+        "tiny"
+      ],
+      "art": "   _.-\"\"-._\n .'        '.\n/____________\\\n      |\n      |\n     _/\n"
+    },
+    "arrows": {
+      "tags": [
+        "ui",
+        "set"
+      ],
+      "notes": "ASCII and box-drawing arrows for diagrams",
+      "art": "-->  <--  <-->  ==>  <==  -+  |   ^   v\n──▶  ◀──  ◀──▶  ═══▶  ↑ ↓ ← →  ↔ ↕\n"
+    },
+    "dividers": {
+      "tags": [
+        "ui",
+        "set"
+      ],
+      "notes": "section separators that survive any font",
+      "art": "----------------------------------------\n========================================\n- - - - - - - - - - - - - - - - - - - -\n~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·  ·\n────────────────────────────────────────\n════════════════════════════════════════\n"
+    },
+    "bullets": {
+      "tags": [
+        "ui",
+        "set"
+      ],
+      "art": "* item    - item    + item    > item    • item    ▪ item    ◦ item    → item\n[ ] todo  [x] done  [-] skip  (1) first  a) then  ▶ play  ■ stop\n"
+    },
+    "frames": {
+      "tags": [
+        "ui",
+        "set"
+      ],
+      "notes": "single, double, round, heavy, ascii — ditherlab --frame does these",
+      "art": "┌────────┐  ╔════════╗  ╭────────╮  ┏━━━━━━━━┓  +--------+\n│ single │  ║ double ║  │ round  │  ┃ heavy  ┃  | ascii  |\n└────────┘  ╚════════╝  ╰────────╯  ┗━━━━━━━━┛  +--------+\n"
+    },
+    "sphere-shaded": {
+      "tags": [
+        "3d",
+        "tutorial"
+      ],
+      "notes": "generated by: ditherlab 3d sphere --zoom 0.95 -w 30 --mode ascii -a none --contrast 0.05 — light upper-left, terminator as a diagonal band, sparse rim",
+      "art": "   .-+#%%#*+=:\n  =%@@@@@%#**+=:\n.#@@@@@@@%#*++==:\n+%%%@@@@%#*++==-:.\n*######**++==--:..\n=**+++++===--::...\n.-=====---::.....\n  .:-::::......\n     ........\n"
+    },
+    "cube-iso": {
+      "tags": [
+        "3d",
+        "tutorial"
+      ],
+      "notes": "isometric cube: top face is 2n wide for n rows; depth edges step one column per row",
+      "art": "      _______\n     /      /|\n    /______/ |\n    |      | |\n    |      | /\n    |______|/\n"
+    },
+    "cylinder": {
+      "tags": [
+        "3d",
+        "tutorial"
+      ],
+      "notes": "ellipse top, straight sides, the visible bottom arc only; shade darker to the right",
+      "art": "  .-\"\"\"\"-.\n (        )\n |`-....-'|\n |        |\n |        |\n  `-....-'\n"
+    }
+  }
+}

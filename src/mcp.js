@@ -11,6 +11,10 @@ const core = require("./core.js");
 const codec = require("./artcodec.js");
 const io = require("./imageio.js");
 const themes = require("./themes.js");
+const scene = require("./scene.js");
+const tune = require("./tune.js");
+const GALLERY = path.join(__dirname, "..", "skill", "gallery.json");
+const REFS = path.join(__dirname, "..", "skill", "references");
 const VERSION = require("../package.json").version;
 
 const RENDER_PROPS = {
@@ -46,6 +50,9 @@ const TOOLS = [
       type: "object",
       properties: Object.assign({
         shape: { type: "string", enum: core.SHAPES, description: "Primitive to render (default torus)." },
+        text: { type: "string", description: "Extrude this text (5x7 banner font) as 3D letters instead of a primitive." },
+        scene: { type: "string", description: "Multi-object spec, one per line or ;-separated: '<shape> x= y= z= rx= ry= rz= s= op=union|subtract|intersect|smooth' — e.g. 'sphere s=1.1; box op=subtract s=0.8 ry=0.6'." },
+        depth: { type: "number", description: "Extrusion depth for text (default 0.45)." },
         rx: { type: "number" }, ry: { type: "number" }, rz: { type: "number" },
         zoom: { type: "number" }, shininess: { type: "number" },
         light: { type: "array", items: { type: "number" }, description: "Light direction [x,y,z]." },
@@ -92,6 +99,29 @@ const TOOLS = [
         strength: { type: "number" }, scale: { type: "integer", description: "Nearest-neighbor upscale of the result." },
       },
     },
+  },
+  {
+    name: "draw_scene",
+    description: "Draw a 2D scene from primitives (geometry first, then it becomes art in any mode). DSL, one per line: 'size W H', 'bg <tone>', 'rect x y w h fill= stroke= width= rotate= shade=', 'circle cx cy r', 'ellipse cx cy rx ry', 'line x1 y1 x2 y2 width=', 'poly x,y x,y …', 'text x y \"TXT\" size= align='. Tones are 0..1 gray or #hex; shade=sphere|cylinder|linear:<deg>. Units 0..100. Use this for 'draw a house/rocket/face' instead of typing characters.",
+    inputSchema: { type: "object", required: ["scene"], properties: Object.assign({ scene: { type: "string" }, example: { type: "string", enum: Object.keys(scene.EXAMPLES), description: "Use a built-in example instead of scene." } }, RENDER_PROPS) },
+  },
+  {
+    name: "auto_tune",
+    description: "Search dither/tone settings for an image and mode, scoring each by how much source structure survives (luminance + edge correlation after decoding the art). Returns the best art, the settings, and the CLI command; optionally saves them as a theme. Use before hand-tuning.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        image_path: { type: "string" }, demo: { type: "boolean" }, mode: { type: "string", enum: codec.MODES }, width: { type: "integer" },
+        budget: { type: "integer", description: "Max candidates (default: the whole grid, ~30–110)." },
+        save_theme: { type: "string", description: "Save the winner under this theme name." }, use_when: { type: "string" },
+        paper: { type: "boolean" }, invert: { type: "boolean" }, charset: { type: "string" }, palette: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "gallery",
+    description: "Hand-authored exemplar art (cat, dog, house, rocket, heart, frames, arrows, dividers, shaded sphere, isometric cube, …) with notes on proportion and stroke. Look at these before drawing something small by hand.",
+    inputSchema: { type: "object", properties: { name: { type: "string", description: "Piece name or a tag (animal, object, symbol, ui, 3d, tiny, small). Omit to list." } } },
   },
   {
     name: "list_themes",
@@ -149,7 +179,10 @@ function call(name, a) {
     }
     case "render_3d": {
       const opts = themes.resolveOptions(a, a.theme);
-      const img = core.render3d({ shape: a.shape, rx: a.rx, ry: a.ry, rz: a.rz, zoom: a.zoom, shininess: a.shininess, light: a.light, width: 240, height: 240 });
+      let objects = null;
+      if (a.text) objects = [{ shape: "text", field: scene.textField(String(a.text)), depth: a.depth || 0.45 }];
+      else if (a.scene) { objects = scene.parse3d(a.scene); for (const o of objects) if (o.shape === "text") o.field = scene.textField(String(o.text)); }
+      const img = core.render3d({ shape: a.shape, objects, rx: a.rx, ry: a.ry, rz: a.rz, zoom: a.zoom, shininess: a.shininess, light: a.light, width: 240, height: 240 });
       if (!opts.mode) opts.mode = "braille";
       return [text(finish(codec.render(img, opts), a))];
     }
@@ -174,6 +207,37 @@ function call(name, a) {
       const out = core.ditherRGB(img, { palette: a.palette || "bw", alg: a.alg || "floyd-steinberg", strength: a.strength });
       io.saveImage(a.out_path, upscale(out, a.scale));
       return [text("wrote " + a.out_path + " (" + out.width + "×" + out.height + ", " + out.palette.length + " colors)")];
+    }
+    case "draw_scene": {
+      const src = a.example ? scene.EXAMPLES[a.example] : a.scene;
+      if (!src) throw new Error("scene or example required");
+      const img = scene.draw(src, { px: 4 });
+      const opts = themes.resolveOptions(a, a.theme);
+      if (!opts.mode) opts.mode = "ascii";
+      return [text(finish(codec.render(img, opts), a))];
+    }
+    case "auto_tune": {
+      const img = loadInput(a);
+      const mode = a.mode || "braille";
+      const base = {}; for (const k of ["charset", "palette", "paper", "invert"]) if (a[k] !== undefined) base[k] = a[k];
+      const r = tune.tune(img, { mode, width: a.width || 80, budget: a.budget, base });
+      if (!r.best) throw new Error("no candidate rendered");
+      const o = r.best.opts;
+      const flags = ["-w", o.width, "-a", o.alg, "--contrast", o.contrast, "--sharpen", o.sharpen, "--threshold", o.threshold, o.strength !== 1 ? "--strength " + o.strength : "", o.charset ? "-c " + o.charset : ""].filter((x) => x !== "").join(" ");
+      if (a.save_theme) {
+        const settings = { mode, width: o.width, alg: o.alg, contrast: o.contrast, sharpen: o.sharpen, threshold: o.threshold };
+        if (o.strength !== 1) settings.strength = o.strength; if (o.charset) settings.charset = o.charset;
+        themes.save({ name: a.save_theme, description: "auto-tuned (score " + r.best.score.toFixed(3) + ")", use_when: a.use_when || "", settings, example_command: "ditherlab " + mode + " <image> " + flags });
+      }
+      const art = codec.render(img, Object.assign({}, o, { width: a.width || 80 }));
+      return [text("best score " + r.best.score.toFixed(3) + " of " + r.tried + " tried — ditherlab " + mode + " <image> " + flags + (a.save_theme ? " (saved as theme '" + a.save_theme + "')" : "") + "\n\n" + art)];
+    }
+    case "gallery": {
+      const gal = JSON.parse(fs.readFileSync(GALLERY, "utf8")).pieces;
+      if (!a.name) return [text(Object.keys(gal).map((k) => k.padEnd(16) + (gal[k].tags || []).join(",").padEnd(22) + (gal[k].notes || "")).join("\n"))];
+      const names = gal[a.name] ? [a.name] : Object.keys(gal).filter((k) => (gal[k].tags || []).includes(a.name));
+      if (!names.length) throw new Error("no piece or tag named " + a.name);
+      return [text(names.map((k) => "# " + k + (gal[k].notes ? " — " + gal[k].notes : "") + "\n" + gal[k].art).join("\n"))];
     }
     case "list_themes": {
       const list = a.name ? [themes.get(a.name)] : themes.all();
@@ -212,9 +276,9 @@ function handle(req) {
   if (method === "initialize") {
     return reply(id, {
       protocolVersion: (params && params.protocolVersion) || "2024-11-05",
-      capabilities: { tools: {} },
+      capabilities: { tools: {}, resources: {} },
       serverInfo: { name: "ditherlab", version: VERSION },
-      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. Start with list_themes for style guidance, render_text_art for images, render_3d for 3D pieces, banner for text, decode_art to see what pasted art depicts.",
+      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; draw_scene to build a subject from geometry; render_3d (primitives, CSG scenes, extruded text) for 3D; banner for text; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
     });
   }
   if (method === "notifications/initialized" || (method && method.startsWith("notifications/"))) return;
@@ -227,7 +291,25 @@ function handle(req) {
       return reply(id, { content: [text("error: " + e.message)], isError: true });
     }
   }
-  if (method === "resources/list") return reply(id, { resources: [] });
+  if (method === "resources/list") {
+    const refs = fs.existsSync(REFS) ? fs.readdirSync(REFS).filter((f) => f.endsWith(".md")) : [];
+    return reply(id, { resources: [
+      ...refs.map((f) => ({ uri: "ditherlab://references/" + f.replace(/\.md$/, ""), name: f.replace(/\.md$/, ""), mimeType: "text/markdown", description: "ASCII/3D art reference: " + f })),
+      { uri: "ditherlab://themes", name: "themes", mimeType: "application/json", description: "All themes (shipped + learned)" },
+      { uri: "ditherlab://gallery", name: "gallery", mimeType: "application/json", description: "Exemplar pieces with notes" },
+      { uri: "ditherlab://skill", name: "SKILL.md", mimeType: "text/markdown", description: "The agent skill procedure" },
+    ] });
+  }
+  if (method === "resources/read") {
+    const uri = params && params.uri || "";
+    let txt = null, mime = "text/plain";
+    if (uri.startsWith("ditherlab://references/")) { const f = path.join(REFS, uri.slice("ditherlab://references/".length) + ".md"); if (fs.existsSync(f)) { txt = fs.readFileSync(f, "utf8"); mime = "text/markdown"; } }
+    else if (uri === "ditherlab://themes") { txt = JSON.stringify({ themes: themes.all() }, null, 2); mime = "application/json"; }
+    else if (uri === "ditherlab://gallery") { txt = fs.readFileSync(GALLERY, "utf8"); mime = "application/json"; }
+    else if (uri === "ditherlab://skill") { txt = fs.readFileSync(path.join(__dirname, "..", "skill", "SKILL.md"), "utf8"); mime = "text/markdown"; }
+    if (txt == null) return fail(id, -32602, "unknown resource: " + uri);
+    return reply(id, { contents: [{ uri, mimeType: mime, text: txt }] });
+  }
   if (method === "prompts/list") return reply(id, { prompts: [] });
   if (id !== undefined) fail(id, -32601, "method not found: " + method);
 }

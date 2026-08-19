@@ -1,0 +1,10 @@
+# rocket
+size 60 100
+bg 0.02
+ellipse 30 44 12 34 fill=0.85 shade=cylinder       # body
+poly 18,30 30,4 42,30 fill=0.6                      # nose
+poly 18,60 6,84 18,84 fill=0.5                      # fins
+poly 42,60 54,84 42,84 fill=0.5
+circle 30 36 5 fill=0.2 stroke=1 width=1.2          # window
+poly 22,78 30,98 38,78 fill=1                       # flame
+poly 26,78 30,90 34,78 fill=0.4

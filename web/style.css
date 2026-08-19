@@ -238,3 +238,9 @@ canvas { image-rendering: pixelated; max-width: 100%; }
 #motion input[type="number"] { width: 54px; padding: 3px 6px; }
 #recBtn.rec { color: #ff6b6b; border-color: #ff6b6b; }
 .badge { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 10px; background: var(--panel2); border: 1px solid var(--line2); color: var(--warn); margin-left: 6px; }
+
+.split2 { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 38%) 1fr; gap: 10px; }
+.split2 textarea { font-family: var(--mono); font-size: 12px; line-height: 1.35; resize: none; white-space: pre; overflow: auto; }
+.split2 .stage { min-height: 0; }
+#sceneArt { margin: 0; padding: 14px; font-family: var(--mono); font-size: 9px; line-height: 1; white-space: pre; color: var(--stage-fg); }
+#autoBtn.busy { color: var(--warn); border-color: var(--warn); }

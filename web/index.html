@@ -21,6 +21,7 @@
     <button role="tab" data-tab="art" class="active" aria-selected="true">Text art</button>
     <button role="tab" data-tab="compare">Compare</button>
     <button role="tab" data-tab="image">Dithered image</button>
+    <button role="tab" data-tab="scene">Scene</button>
     <button role="tab" data-tab="3d">3D</button>
     <button role="tab" data-tab="decode">Decode</button>
     <button role="tab" data-tab="banner">Banner</button>
@@ -92,6 +93,7 @@
       <div id="swatches" class="swatches" aria-hidden="true"></div>
     </div>
     <div class="checks">
+      <label title="shape mode: match against this browser's font glyphs instead of the bundled 5×7 font"><input type="checkbox" id="exactFont"> exact font</label>
       <label><input type="checkbox" id="edges"> edge overlay</label>
       <label><input type="checkbox" id="color"> color cells</label>
       <label><input type="checkbox" id="space"> spaces in braille</label>
@@ -161,6 +163,7 @@
       <button id="fitBtn" class="ghost" title="fit width (F)">fit</button>
       <span class="spacer"></span>
       <button id="copyArt" title="copy as plain text (C)">copy</button>
+      <button id="autoBtn" title="search settings for the best structural match (auto-tune)">auto ✦</button>
       <button id="copyCli" title="copy the equivalent CLI command">copy CLI</button>
       <div class="menu">
         <button id="dlMenuBtn">download ▾</button>
@@ -170,6 +173,7 @@
           <button data-dl="html">.html colored</button>
           <button data-dl="svg">.svg vector</button>
           <button data-dl="png">.png rendered</button>
+          <button data-dl="atlas">glyph atlas .json (this font)</button>
         </div>
       </div>
     </div>
@@ -206,9 +210,25 @@
     <div class="status" id="imgInfo"></div>
   </section>
 
+  <section id="tab-scene" class="tab" role="tabpanel">
+    <div class="toolbar">
+      <label class="inline">example <select id="sceneExample"></select></label>
+      <span class="hint">geometry in, art out — rect circle ellipse line poly text · units 0–100 · fill=/stroke=/shade=sphere</span>
+      <span class="spacer"></span>
+      <button id="sceneUse" title="send the rendered scene to Text art as the source">→ use as source</button>
+      <button id="sceneCopy">copy art</button>
+    </div>
+    <div class="split2">
+      <textarea id="sceneSrc" spellcheck="false"></textarea>
+      <div class="stage"><pre id="sceneArt"></pre></div>
+    </div>
+    <div class="status" id="sceneInfo"></div>
+  </section>
+
   <section id="tab-3d" class="tab" role="tabpanel">
     <div class="toolbar">
       <label class="inline">shape <select id="shape3d"></select></label>
+      <label class="inline">or text <input type="text" id="text3d" placeholder="HI" maxlength="12" style="width:80px"></label>
       <label class="inline">rx <input type="range" id="rx" min="0" max="628" value="90"></label>
       <label class="inline">ry <input type="range" id="ry" min="0" max="628" value="60"></label>
       <label class="inline">zoom <input type="range" id="zoom3d" min="50" max="200" value="100"></label>
@@ -285,6 +305,8 @@
 <script src="../src/font5x7.js"></script>
 <script src="../src/artcodec.js"></script>
 <script src="../src/gif.js"></script>
+<script src="../src/scene.js"></script>
+<script src="../src/tune.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
