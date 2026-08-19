@@ -1,51 +1,70 @@
 #!/usr/bin/env node
 /* ditherlab CLI — image → ASCII/braille/ANSI art, dithered images, banners,
- * and back (decode art to images). Zero dependencies. */
+ * 3D renders, video playback, and back (decode art to images). Zero deps. */
 "use strict";
 const fs = require("fs");
 const path = require("path");
 const core = require("../src/core.js");
 const codec = require("../src/artcodec.js");
 const io = require("../src/imageio.js");
+const themes = require("../src/themes.js");
+const Gif = require("../src/gif.js");
 
 const HELP = `ditherlab — dithering & ASCII art, both directions
 
 Usage:
   ditherlab <mode> <image> [options]     text art. modes: ${codec.MODES.join(" ")}
+  ditherlab 3d [shape] [options]         ray-marched primitive → text art. shapes: ${core.SHAPES.join(" ")}
+  ditherlab play <video|gif> [options]   animate in the terminal, or -o out.gif / out.txt (needs ffmpeg)
   ditherlab dither <image> -o out.png    dithered / palette-quantized image file
-  ditherlab decode [art.txt] -o out.png  ASCII / braille / blocks / ANSI art → image (stdin if no file)
+  ditherlab decode [art.txt] -o out.png  art → source pixels (auto-detects; stdin if no file)
+  ditherlab render [art.txt] -o out.png  art → picture of the art (glyphs rasterized; .gif for flipbooks)
   ditherlab undither <image> -o out.png  blur a dithered image back into tones
   ditherlab text "MESSAGE" [options]     5x7 banner text
+  ditherlab themes | theme <cmd>         list / show / save / remove themes (see below)
   ditherlab demo [mode]                  render the built-in test scene, no image needed
-  ditherlab info                         list modes, algorithms, charsets, palettes
+  ditherlab info                         list modes, algorithms, charsets, palettes, glyph densities
   ditherlab serve [port]                 open the local web UI
+  ditherlab mcp                          run as an MCP server over stdio (for agents)
 
 Options:
   -w, --width <n>     output width in characters (dither: pixels). default 80 (braille 60)
-  -a, --alg <name>    dither algorithm (default floyd-steinberg; see: ditherlab info)
-      --strength <0..1>  dither amount (1 = full, 0 = plain threshold)
-  -c, --charset <x>   ascii ramp: name (classic dense blocks minimal binary bars digits hearts)
-                      or a literal ramp string, least→most ink, e.g. " .*#"
-  -o, --out <file>    write to file. text modes: .txt .ans .html .svg; images: .png .ppm .pgm
+  -a, --alg <name>    dither algorithm (see: ditherlab info)
+      --theme <name>  start from a theme's settings (explicit flags win). see: ditherlab themes
+      --strength <0..1>  dither amount (shape mode: tone blend)
+  -c, --charset <x>   ramp: classic dense blocks minimal binary bars digits hearts, or a literal
+                      string least→most ink e.g. " .*#" (shape mode: restrict candidate glyphs)
+  -o, --out <file>    text modes: .txt .ans .html .svg; images: .png .ppm .pgm; play: .gif .txt .ans
   -p, --palette <x>   bw gray4 gray16 gb cga ega pico8 c64 zx rgb8 amber green sepia blueprint,
-                      auto:N (median cut from the image), or "#000,#fff,..."
-      --levels <n>    gray levels for dither command (shortcut for a gray palette)
+                      auto:N (median cut + k-means from the image), or "#000,#fff,..."
+      --levels <n>    gray levels for dither command
+      --color         truecolor foreground per cell for braille / half / quadrant / sextant
       --edges         overlay - / | \\ edge strokes on ascii / color modes
+      --frame <style> box around the art: single double round heavy ascii   --title <text>
       --paper         light-background convention (dense chars = dark pixels)
       --invert        invert brightness
       --brightness <-1..1>  --contrast <-1..1>  --gamma <n>  --sharpen <0..2>  --blur <sigma>
       --threshold <0..1>    b/w cutoff (2-level dithers, edge sensitivity)
-      --seed <n>      seed for the random algorithm
-      --no-serpentine scan left-to-right only
+      --seed <n>      seed for the random algorithm     --no-serpentine  left-to-right only
       --aspect <n>    character cell width/height ratio (default 0.5)
-      --space         braille: use a plain space for empty cells
-      --kind <k>      decode: force ramp | braille | quadrant | sextant | ansi (default: auto)
-      --scale <n>     decode/text: integer upscale; svg/html export: font size px
-      --radius <n>    undither: blur sigma in pixels (default 1.5)
-      --style <s>     text: ${codec.BANNER_STYLES.join(" | ")} (default block)
-      --char <c>      text: ink character for block/shadow style (default █)
-      --demo          use the built-in test scene instead of an image file
+      --space         braille: plain space for empty cells
+      --json          print {text, cols, rows, mode, command} instead of raw text
+      --kind <k>      decode: force ramp | braille | quadrant | sextant | ansi
+      --scale <n>     decode/render/text: integer upscale; svg/html: font px
+      --radius <n>    undither: blur sigma (default 1.5)
+      --style <s>     text: ${codec.BANNER_STYLES.join(" | ")}
+      --char <c>      text: ink character for block/shadow (default █)
+      --rx --ry --rz  3d: rotation in radians   --zoom <n>   --spin  (play: animate)   --shininess <n>
+      --fps <n>       play: frames per second (default 10)   --frames <n>  cap   --loop  repeat
+      --demo          built-in test scene instead of an image file (play --demo animates it)
   -h, --help          this help
+
+Themes (configure how art gets made; agents can teach themselves new ones):
+  ditherlab themes                       list all (shipped + ~/.ditherlab/themes.json)
+  ditherlab theme show <name>            settings + freehand drawing guidance
+  ditherlab theme save <name> [flags] --desc "..." [--use-when "..."]   save current flags as a theme
+  ditherlab theme remove <name>
+  Config defaults: ~/.ditherlab/config.json  {"defaults": {"width": 72, "mode": "ascii"}}
 `;
 
 function fail(msg) {
@@ -56,8 +75,8 @@ function fail(msg) {
 function parseArgs(argv) {
   const opts = { _: [] };
   const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help" };
-  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space"]);
-  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "levels", "strength", "sharpen", "blur", "radius"]);
+  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop"]);
+  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "levels", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames"]);
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
     if (a === "--") { opts._.push(...argv.slice(i + 1)); break; }
@@ -75,23 +94,21 @@ function parseArgs(argv) {
 }
 
 function readStdin() {
-  try {
-    return fs.readFileSync(0, "utf8");
-  } catch (e) {
-    fail("no input file given and nothing on stdin");
-  }
+  try { return fs.readFileSync(0, "utf8"); } catch (e) { fail("no input file given and nothing on stdin"); }
 }
 
-function renderOpts(opts) {
-  return {
-    width: opts.width, alg: opts.alg, charset: opts.charset, strength: opts.strength,
-    paper: opts.paper, invert: opts.invert, edges: opts.edges, space: opts.space,
-    brightness: opts.brightness, contrast: opts.contrast, gamma: opts.gamma,
-    sharpen: opts.sharpen, blur: opts.blur,
-    threshold: opts.threshold, seed: opts.seed,
-    serpentine: !opts["no-serpentine"], aspect: opts.aspect,
-    palette: opts.palette,
-  };
+const RENDER_KEYS = ["width", "alg", "charset", "strength", "paper", "invert", "edges", "space", "color",
+  "brightness", "contrast", "gamma", "sharpen", "blur", "threshold", "seed", "aspect", "palette", "mode"];
+
+// explicit flags < theme < config defaults, resolved by themes.resolveOptions
+function renderOpts(opts, mode) {
+  const explicit = {};
+  for (const k of RENDER_KEYS) if (opts[k] !== undefined) explicit[k] = opts[k];
+  if (opts["no-serpentine"]) explicit.serpentine = false;
+  if (mode) explicit.mode = mode;
+  let out;
+  try { out = themes.resolveOptions(explicit, opts.theme); } catch (e) { fail(e.message); }
+  return out;
 }
 
 function getImage(opts, what) {
@@ -102,13 +119,28 @@ function getImage(opts, what) {
   return io.loadImage(file);
 }
 
+function decorate(text, opts) {
+  if (opts.frame) text = codec.frame(text, { style: opts.frame, title: opts.title });
+  return text;
+}
+
 // Text output: stdout, or a file whose extension picks the container.
-function emit(text, opts) {
+function emit(text, opts, meta) {
+  text = decorate(text, opts);
+  if (opts.json) {
+    const lines = text.split("\n");
+    process.stdout.write(JSON.stringify(Object.assign({
+      text, cols: Math.max(...lines.map((l) => [...codec.stripAnsi(l)].length)), rows: lines.length,
+      command: "ditherlab " + process.argv.slice(2).map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" "),
+    }, meta || {})) + "\n");
+    return;
+  }
   if (!opts.out) { process.stdout.write(text + "\n"); return; }
   const ext = path.extname(opts.out).toLowerCase();
   let body = text + "\n";
   if (ext === ".html") body = codec.toHtml(text, { paper: opts.paper, fontSize: opts.scale });
   else if (ext === ".svg") body = codec.toSvg(text, { paper: opts.paper, fontSize: opts.scale });
+  else if (ext === ".png") { io.saveImage(opts.out, codec.rasterize(text, { scale: opts.scale || 2, paper: opts.paper })); process.stderr.write("wrote " + opts.out + "\n"); return; }
   else if (ext === ".txt") body = codec.stripAnsi(text) + "\n";
   fs.writeFileSync(opts.out, body, "utf8");
   process.stderr.write("wrote " + opts.out + "\n");
@@ -119,25 +151,101 @@ function upscale(img, scale) {
   return k === 1 ? img : core.resampleRGBA(img, img.width * k, img.height * k);
 }
 
-function main() {
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+// Animated output: frames of art → terminal, .gif, or .txt flipbook.
+async function playFrames(nextFrame, opts, mode) {
+  const fps = opts.fps || 10, delay = Math.round(100 / fps);
+  const ropts = renderOpts(opts, mode);
+  const out = opts.out, ext = out ? path.extname(out).toLowerCase() : "";
+  const gifFrames = [], textFrames = [];
+  let n = 0, first = true;
+  const t0 = Date.now();
+  for (;;) {
+    const img = await nextFrame(n);
+    if (!img) break;
+    const art = decorate(codec.render(img, ropts), opts);
+    if (ext === ".gif") gifFrames.push(codec.rasterize(art, { scale: opts.scale || 2, paper: opts.paper }));
+    else if (ext) textFrames.push(ext === ".txt" ? codec.stripAnsi(art) : art);
+    else {
+      if (first) { process.stdout.write("\x1b[?25l\x1b[2J"); first = false; }
+      process.stdout.write("\x1b[H" + art + "\n");
+      const due = t0 + ((n + 1) * 1000) / fps;
+      await sleep(Math.max(0, due - Date.now()));
+    }
+    n++;
+    if (opts.frames && n >= opts.frames) break;
+  }
+  if (!ext) { process.stdout.write("\x1b[?25h"); return n; }
+  if (ext === ".gif") {
+    if (!gifFrames.length) fail("no frames");
+    const gif = Gif.fromImages(gifFrames, { delay, loop: 0 });
+    fs.writeFileSync(out, gif);
+    process.stderr.write("wrote " + out + " (" + gifFrames.length + " frames, " + gifFrames[0].width + "x" + gifFrames[0].height + ", " + (gif.length / 1024).toFixed(0) + " KB)\n");
+  } else {
+    fs.writeFileSync(out, textFrames.join("\n\x0c\n") + "\n", "utf8");
+    process.stderr.write("wrote " + out + " (" + textFrames.length + " frames, form-feed separated)\n");
+  }
+  return n;
+}
+
+async function main() {
   const argv = process.argv.slice(2);
   const cmd = argv[0];
   const opts = parseArgs(argv.slice(1));
-  if (!cmd || cmd === "-h" || cmd === "--help" || opts.help) {
-    process.stdout.write(HELP);
-    return;
-  }
+  if (!cmd || cmd === "-h" || cmd === "--help" || opts.help) { process.stdout.write(HELP); return; }
 
   if (codec.MODES.includes(cmd)) {
     const img = getImage(opts, cmd + " art");
-    emit(codec.render(img, Object.assign(renderOpts(opts), { mode: cmd })), opts);
+    emit(codec.render(img, renderOpts(opts, cmd)), opts, { mode: cmd });
     return;
   }
 
   if (cmd === "demo") {
     const mode = opts._[0] || "braille";
     if (!codec.MODES.includes(mode)) fail("demo mode must be one of: " + codec.MODES.join(", "));
-    emit(codec.render(core.demoImage(320, 320), Object.assign(renderOpts(opts), { mode })), opts);
+    emit(codec.render(core.demoImage(320, 320), renderOpts(opts, mode)), opts, { mode });
+    return;
+  }
+
+  if (cmd === "3d") {
+    const shape = opts._[0] || "torus";
+    if (!core.SHAPES.includes(shape)) fail("shape must be one of: " + core.SHAPES.join(", "));
+    const ropts = renderOpts(opts);
+    const mode = ropts.mode || "braille";
+    const scene = (t) => core.render3d({
+      shape, rx: (opts.rx || 0) + (opts.spin ? t * 0.9 : 0), ry: (opts.ry || 0) + (opts.spin ? t * 1.7 : 0), rz: opts.rz || 0,
+      zoom: opts.zoom, shininess: opts.shininess, width: 240, height: 240,
+    });
+    if (opts.spin) {
+      const total = opts.frames || 48;
+      await playFrames((n) => Promise.resolve(n < total || (!opts.out && opts.loop) ? scene((n % total) / total * Math.PI * 2 / 1.7) : null), Object.assign({}, opts, { frames: opts.out || !opts.loop ? total : 0 }), mode);
+      return;
+    }
+    emit(codec.render(scene(0), Object.assign(ropts, { mode })), opts, { mode, shape });
+    return;
+  }
+
+  if (cmd === "play") {
+    const ropts = renderOpts(opts);
+    const mode = ropts.mode || "braille";
+    if (opts.demo) {
+      const total = opts.frames || 40;
+      let n = 0;
+      await playFrames((i) => Promise.resolve(i < total || (!opts.out && opts.loop) ? core.demoImage(240, 240, (i % total) / total) : null), Object.assign({}, opts, { frames: opts.out || !opts.loop ? total : 0 }), mode);
+      void n;
+      return;
+    }
+    const file = opts._[0];
+    if (!file) fail("need a video/gif file (or --demo)");
+    if (!fs.existsSync(file)) fail("no such file: " + file);
+    // Pull all frames first (capped), then play with proper timing.
+    const frames = [];
+    const cap = opts.frames || (opts.out ? 200 : 1e9);
+    await io.ffmpegFrames(file, { fps: opts.fps || 10, width: Math.max(160, (ropts.width || 80) * 4), maxFrames: cap }, (img) => frames.push(img));
+    if (!frames.length) fail("no frames decoded");
+    let i = 0;
+    await playFrames(() => Promise.resolve(i < frames.length ? frames[i++] : opts.loop && !opts.out ? frames[(i++) % frames.length] : null), opts, mode);
     return;
   }
 
@@ -158,9 +266,7 @@ function main() {
     if (opts.brightness || opts.contrast || opts.gamma || opts.invert || opts.sharpen) {
       let g = core.toGray(src);
       if (opts.sharpen > 0) g = core.sharpenGray(g, opts.sharpen, 1);
-      g = core.adjustGray(g, {
-        brightness: opts.brightness, contrast: opts.contrast, gamma: opts.gamma, invert: opts.invert,
-      });
+      g = core.adjustGray(g, { brightness: opts.brightness, contrast: opts.contrast, gamma: opts.gamma, invert: opts.invert });
       src = codec.imageFromGray(g);
     }
     const out = core.ditherRGB(src, {
@@ -182,6 +288,22 @@ function main() {
     return;
   }
 
+  if (cmd === "render") {
+    const src = opts._[0] && opts._[0] !== "-" ? fs.readFileSync(opts._[0], "utf8") : readStdin();
+    const dest = opts.out || "art.png";
+    const frames = src.split(/\n?\x0c\n?/).filter((f) => f.trim());
+    if (path.extname(dest).toLowerCase() === ".gif") {
+      const imgs = frames.map((f) => codec.rasterize(f, { scale: opts.scale || 2, paper: opts.paper }));
+      fs.writeFileSync(dest, Gif.fromImages(imgs, { delay: Math.round(100 / (opts.fps || 10)) }));
+      process.stderr.write("wrote " + dest + " (" + imgs.length + " frames)\n");
+      return;
+    }
+    const img = codec.rasterize(frames[0] || src, { scale: opts.scale || 2, paper: opts.paper });
+    io.saveImage(dest, img);
+    process.stderr.write("wrote " + dest + " (" + img.width + "x" + img.height + ")\n");
+    return;
+  }
+
   if (cmd === "undither") {
     const img = getImage(opts, "undithering");
     const out = core.blurRGBA(img, opts.radius == null ? 1.5 : opts.radius);
@@ -194,10 +316,33 @@ function main() {
   if (cmd === "text") {
     const msg = opts._.join(" ");
     if (!msg) fail('need a message: ditherlab text "HELLO"');
-    emit(codec.renderBanner(msg, {
-      style: opts.style, scale: opts.scale, char: opts.char, aspect: opts.aspect,
-    }), opts);
+    emit(codec.renderBanner(msg, { style: opts.style, scale: opts.scale, char: opts.char, aspect: opts.aspect }), opts, { banner: msg });
     return;
+  }
+
+  if (cmd === "themes" || (cmd === "theme" && (!opts._[0] || opts._[0] === "list"))) {
+    for (const t of themes.all()) process.stdout.write(themes.describe(t) + "\n\n");
+    process.stdout.write("user themes file: " + themes.USER_THEMES + "\nconfig: " + themes.USER_CONFIG + "\n");
+    return;
+  }
+  if (cmd === "theme") {
+    const sub = opts._[0], name = opts._[1];
+    if (sub === "show") { if (!name) fail("theme show <name>"); process.stdout.write(themes.describe(themes.get(name)) + "\n" + JSON.stringify(themes.get(name), null, 2) + "\n"); return; }
+    if (sub === "save") {
+      if (!name) fail("theme save <name> [render flags] --desc \"...\" [--use-when \"...\"] [--ramp \"...\"] [--strokes \"...\"] [--rule \"...\"]");
+      const settings = {};
+      for (const k of RENDER_KEYS) if (opts[k] !== undefined) settings[k] = opts[k];
+      if (opts["no-serpentine"]) settings.serpentine = false;
+      const freehand = {};
+      if (opts.ramp) freehand.ramp = opts.ramp;
+      if (opts.strokes) freehand.strokes = opts.strokes;
+      if (opts.rule) freehand.rules = String(opts.rule).split("|").map((s) => s.trim()).filter(Boolean);
+      const file = themes.save({ name, description: opts.desc || "", use_when: opts["use-when"] || "", settings, freehand: Object.keys(freehand).length ? freehand : undefined, example_command: opts.example });
+      process.stdout.write("saved theme '" + name + "' → " + file + "\n" + themes.describe(themes.get(name)) + "\n");
+      return;
+    }
+    if (sub === "remove") { if (!name) fail("theme remove <name>"); themes.remove(name); process.stdout.write("removed " + name + "\n"); return; }
+    fail("theme subcommands: list | show <name> | save <name> | remove <name>");
   }
 
   if (cmd === "info") {
@@ -206,22 +351,23 @@ function main() {
     for (const m of codec.MODES) lines.push("  " + m.padEnd(9) + codec.MODE_INFO[m]);
     lines.push("algorithms: " + core.ALGORITHMS.join(" "));
     lines.push("charsets:");
-    for (const k of Object.keys(codec.CHARSETS))
-      lines.push("  " + k.padEnd(9) + JSON.stringify(codec.CHARSETS[k]));
+    for (const k of Object.keys(codec.CHARSETS)) lines.push("  " + k.padEnd(9) + JSON.stringify(codec.CHARSETS[k]));
     lines.push("palettes:   " + Object.keys(core.PALETTES).join(" ") + "  auto:N  or \"#112233,#aabbcc,...\"");
+    lines.push("3d shapes:  " + core.SHAPES.join(" "));
     lines.push("banner:     styles " + codec.BANNER_STYLES.join(" ") + "; 5x7 font, A-Z 0-9 punctuation");
-    lines.push("outputs:    .txt .ans .html .svg (text modes)  .png .ppm .pgm (dither / decode / undither)");
+    lines.push("frames:     " + Object.keys(codec.FRAMES).join(" "));
+    lines.push("themes:     " + themes.all().map((t) => t.name).join(" "));
+    lines.push("outputs:    .txt .ans .html .svg .png (text modes)  .png .ppm .pgm (dither/decode/undither)  .gif (play/render)");
+    const dens = codec.glyphTable().slice().sort((a, b) => a.ink - b.ink).map((g) => g.ch + ":" + g.ink);
+    lines.push("glyph ink (5x7 font, least→most, of 35 px): " + dens.join(" "));
     process.stdout.write(lines.join("\n") + "\n");
     return;
   }
 
-  if (cmd === "serve") {
-    process.argv[2] = opts._[0] || "";
-    require("./serve.js");
-    return;
-  }
+  if (cmd === "serve") { process.argv[2] = opts._[0] || ""; require("./serve.js"); return; }
+  if (cmd === "mcp") { require("../src/mcp.js").serve(); return; }
 
   fail("unknown command: " + cmd + ". See: ditherlab --help");
 }
 
-main();
+main().catch((e) => fail(e.message));

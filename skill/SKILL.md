@@ -1,24 +1,27 @@
 ---
 name: ascii-art
 description: >
-  Generate and decode real ASCII, braille, and ANSI art with the ditherlab
-  CLI instead of hand-typing character guesses. Use whenever the user asks
-  for ASCII art, text art, a banner or logo for a CLI/README/MOTD, braille
-  art, ANSI color art, dithering, a pixel/retro look, converting an image or
-  photo to text, or identifying/decoding pasted ASCII art — even if they only
+  Generate and decode real ASCII, braille, ANSI, and 3D text art with the
+  ditherlab CLI/MCP, apply and teach named themes, and draw by hand only with
+  measured technique. Use whenever the user asks for ASCII art, text art, a
+  banner or logo for a CLI/README/MOTD, braille art, ANSI color art,
+  dithering, a pixel/retro look, a spinning/3D terminal piece, converting an
+  image, video, or webcam to text, an animated text GIF, identifying or
+  decoding pasted art, or "make it look like <style>" — even if they only
   say "draw X in the terminal" or "make it look retro". Stays active across
-  turns once triggered. Do NOT use for architecture diagrams, flowcharts,
-  tables, or box-drawing UI layouts — draw those by hand.
+  turns once triggered. Do NOT use for flowcharts, tables, or box-drawing UI
+  layouts — draw those by hand (references/freehand.md helps).
 license: MIT
 ---
 
 # ASCII art with ditherlab
 
-Hand-typed ASCII art fails in a predictable way: character densities are
-guessed, proportions ignore the 1:2 character cell, and the result looks
-wrong the moment it renders. ditherlab dithers real pixels into characters,
-so the art is right by construction — and it decodes art back to images, so
-pasted art can be inspected instead of squinted at.
+Hand-typed art fails predictably: guessed densities, ignored 1:2 cell aspect,
+no light direction. ditherlab dithers real pixels into characters (so the art
+is right by construction), renders 3D primitives, decodes art back to images,
+and carries **themes** — named looks with settings and hand-drawing rules that
+you can apply and extend. Use the tool for pictures; use the references for
+craft; save what works.
 
 ## Persistence
 
@@ -27,69 +30,77 @@ the user says "stop ascii-art" or "normal mode".
 
 ## Setup
 
-Run `ditherlab --help`. If not on PATH, use `node <clone>/bin/ditherlab.js`
-from an existing clone, or clone https://github.com/daronthedragon/ditherlab —
-zero dependencies, nothing to install or build, Node 18+. `npm link` inside
-the clone puts `ditherlab` on PATH.
+`ditherlab --help`. Not on PATH? `node <clone>/bin/ditherlab.js`, or clone
+https://github.com/daronthedragon/ditherlab (zero deps, Node 18+, `npm link`).
+MCP instead of shell: `claude mcp add ditherlab -- node <clone>/src/mcp.js`
+→ tools `render_text_art render_3d banner decode_art render_art_image
+dither_image list_themes save_theme info`. ffmpeg on PATH unlocks JPEG/WebP/
+video; PNG/BMP/PGM/PPM never need it.
 
 ## Procedure
 
-Run this every time, in order. Stop at the first step that resolves the task.
+Run every time, in order. Stop at the first step that resolves the task.
 
-1. **Art from an image** (photo, screenshot, logo file): pick the mode from
-   the table below, run it, paste the tool's output verbatim.
-   `ditherlab braille photo.jpg -w 70`
-   JPEG/WebP/GIF need ffmpeg on PATH; PNG/BMP/PGM/PPM never do.
-2. **Banner text** (a word or short phrase): `ditherlab text "SHIP IT"`.
-   Styles: `--style block` (default), `half` (compact), `braille` (tiny).
-   Never hand-type block letters.
-3. **Art of a subject with no image** ("draw a cat"): do not type characters
-   from imagination. Make pixels first, then encode:
-   a. If any real image of the subject is available or generatable, use it.
-   b. Otherwise write a short script that draws the subject into a P2 PGM
-      (a text file: `P2`, `W H`, `255`, then W×H gray values), then
-      `ditherlab ascii subject.pgm -w 60`. Geometry you can compute beats
-      characters you can guess.
-4. **Identify or edit pasted art**: `ditherlab decode art.txt -o out.png
-   --scale 4` (auto-detects ASCII/braille/ANSI), then read the PNG. To
-   restyle it, decode then re-encode with different options.
-5. **Dithered image file** (1-bit/retro/Game Boy look, not text):
-   `ditherlab dither in.png -p gb -o out.png` (palettes: bw gray4 gray16 gb
-   cga ega pico8 c64 zx rgb8 amber green sepia blueprint, `auto:N`, or
-   `"#hex,#hex,..."`). `ditherlab undither out.png -o back.png` recovers
-   smooth tones from a dithered image.
-6. **Quick check with no input at all**: `ditherlab demo [mode]` renders a
-   built-in test scene.
+1. **Style named or implied?** ("blueprint", "Game Boy", "sketch", "for my
+   README"): `ditherlab themes`. Matching theme → use `--theme <name>` in
+   every command below. No match → compose settings from the references,
+   render, and after the user approves, `ditherlab theme save <name> …`
+   with a `--use-when` naming their phrase (references/themes.md).
+2. **Art from an image** (photo, screenshot, logo): pick mode from the table,
+   run, paste the output verbatim. `ditherlab braille photo.jpg -w 70`.
+3. **Banner text**: `ditherlab text "SHIP IT"` (`--style block|shadow|half|
+   braille|quadrant`, `--frame round --title …`). Never hand-type block
+   letters.
+4. **3D / spinning / "donut"**: `ditherlab 3d torus --rx 0.9 --ry 0.6 -w 70
+   --mode braille`; `--spin --frames 24 -o spin.gif` for animation;
+   `--mode shape` for a sketch. Other forms: script pixels (PGM) then encode
+   — the ten-line sphere in references/3d-and-shading.md.
+5. **Subject with no image** ("draw a cat"): do not type from imagination.
+   Find or generate a real image; else compute geometry into a P2 PGM and
+   encode; else, last resort, hand-draw following references/freehand.md
+   and the active theme's `freehand` rules, and say it is hand-drawn.
+6. **Video, webcam, GIF → animation**: `ditherlab play clip.mp4 -w 80 --mode
+   braille --fps 12 -o out.gif` (or no `-o` to play in the terminal;
+   `--demo` for a test). Web UI: drop a video / webcam → **record gif**.
+7. **Identify or restyle pasted art**: `ditherlab decode art.txt -o out.png
+   --scale 4` (auto-detects ascii / braille / quadrant / sextant / ANSI),
+   look at the PNG, then re-encode with new options. `ditherlab render
+   art.txt -o art.png` makes a picture of the art itself.
+8. **Dithered image file**: `ditherlab dither in.png -p gb -o out.png`
+   (`-p auto:8` builds a palette from the image; `undither` reverses).
+9. **Nothing to hand**: `ditherlab demo [mode]`.
 
 ## Picking mode and width
 
-| Destination | Mode | Width |
+| Destination / intent | Mode | Width |
 | :-- | :-- | :-- |
-| README / markdown code block | `ascii` (or `braille` if Unicode is fine) | ≤ 80 |
-| Terminal banner, MOTD | `braille` (detail) or `ansi` (color) | 80–140 |
-| Chat message | `braille` or `quadrant` | 40–70 |
-| Plain-text-only context (email, comments) | `ascii --charset classic` | ≤ 72 |
-| Retro / pixel look | `quadrant`, or `ansi -p gb|pico8|c64` | 60–100 |
-| Line-art / sketch look | `edge`, or `ascii --edges` for shaded sketch | 60–100 |
-| Shareable image of text art | any mode with `-o art.svg` or `-o art.html` | — |
+| README / markdown | `ascii --theme readme` (braille if Unicode is fine) | ≤ 80 |
+| Terminal, MOTD | `braille` (detail), `ansi` (color), `braille --color` | 80–140 |
+| Chat | `braille` or `quadrant` | 40–70 |
+| Plain-text only | `ascii -c classic` | ≤ 72 |
+| Sketch / line art | `shape` (stroke matching) or `edge`; `ascii --edges` | 60–100 |
+| Retro / pixel | `quadrant`, or `ansi -p gb|pico8|c64` | 60–100 |
+| Shareable image of text | any mode + `-o art.svg|.html|.png` | — |
 
-Tune, in order: `--contrast 0.2` when the art looks flat, `--sharpen 0.6`
-when detail is mushy, `--invert` when tones come out backwards, `--paper` when
-it will sit on a light background, `-a atkinson` for a cleaner sparse look,
-`-a bayer4` for retro texture, `-a bluenoise` for grain without pattern,
-`--strength 0.5` to calm a busy dither. `-p auto:8` builds a palette from the
-image itself for `ansi`/`color`/`dither`.
+Tune, in order: `--contrast 0.2` flat → punchier; `--sharpen 0.6` mushy →
+crisp; `--invert` tones backwards; `--paper` light background; `-a atkinson`
+sparse/clean, `-a bayer4` retro, `-a bluenoise` grain without pattern;
+`--strength 0.5` calms a busy dither; `--frame round --title` when the art
+sits in prose. Read `references/ascii-fundamentals.md` before any hand
+adjustment; `references/3d-and-shading.md` for light and form.
 
 ## Rules
 
-- Never present hand-typed character art as output. Anything larger than a
-  4-line doodle is generated by a ditherlab command shown in the transcript.
-- Paste tool output verbatim. Never retouch individual characters.
-- Look at what the command printed before sending it. Unrecognizable → adjust
-  contrast/width or switch mode, rerun. Do not ship the first bad render.
-- ANSI escapes go only to terminals. For files and markdown, use `ascii`,
-  `braille`, or `blocks`, or write a PNG with `dither`.
-- Respect the width column above; art wider than its medium wraps into noise.
+- Never present hand-typed art as tool output. Anything beyond a 4-line
+  doodle is produced by a ditherlab command shown in the transcript, or is
+  explicitly labeled hand-drawn and follows references/freehand.md.
+- Paste tool output verbatim; never retouch characters.
+- Look at the result before sending. Unrecognizable → adjust contrast/width,
+  switch mode or theme, rerun. Do not ship the first bad render.
+- ANSI escapes go only to terminals; files and markdown get `ascii`,
+  `braille`, `blocks`, or an exported `.svg/.html/.png`.
+- Respect the width column; wider than the medium wraps into noise.
+- A look the user approves gets saved as a theme before the turn ends.
 
 ## Example
 
@@ -106,12 +117,24 @@ Here's a sphere for your README:
 Do:
 
 ```
-$ ditherlab ascii sphere.png -w 46
+$ ditherlab 3d sphere -w 46 --theme readme
 [paste of the actual command output]
 ```
 
+## References (read when relevant, not all at once)
+
+- `references/ascii-fundamentals.md` — cell aspect, measured glyph density,
+  stroke vocabulary, Unicode families, medium limits, composition.
+- `references/3d-and-shading.md` — `ditherlab 3d`, the PGM compute-first
+  method, isometric/perspective rules, shading order, materials, animation.
+- `references/freehand.md` — grid passes, block letters, frames, tiny icons,
+  diagrams, failure table.
+- `references/themes.md` — schema, resolution order, `theme save`, config
+  defaults, style-by-name workflow.
+
 ## Observable effect
 
-When this skill is active, every piece of art in a reply is preceded by the
-ditherlab command that produced it (and pasted art gets a `ditherlab decode`
-run), instead of freehand character drawings. The eval counts exactly this.
+Every piece of art in a reply is preceded by the ditherlab command (or MCP
+call) that produced it, or is labeled hand-drawn with the theme/reference it
+followed; pasted art gets a `decode`; a liked look ends in `theme save`. The
+eval counts exactly this.

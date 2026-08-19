@@ -1,39 +1,39 @@
-/* ditherlab web UI — a thin, stateful skin over the shared core. No deps. */
+/* ditherlab web UI — a stateful skin over the shared core. No deps. */
 "use strict";
 (() => {
   const $ = (id) => document.getElementById(id);
-  const core = DitherCore, codec = ArtCodec;
+  const core = DitherCore, codec = ArtCodec, Gif = GifEncoder;
 
   // ------------------------------------------------ state
   const DEFAULTS = {
     mode: "braille", width: 100, aspect: 0.5, alg: "floyd-steinberg", strength: 1, threshold: 0.5,
-    serpentine: true, charset: "classic", customCharset: "", palette: "", autoN: 8,
-    edges: false, space: false, brightness: 0, contrast: 0, gamma: 1, sharpen: 0, blur: 0,
-    invert: false, paper: false,
+    serpentine: true, charset: "classic", customCharset: "", palette: "", autoN: 8, customPalette: "",
+    edges: false, color: false, space: false, frame: "",
+    brightness: 0, contrast: 0, gamma: 1, sharpen: 0, blur: 0, invert: false, paper: false,
   };
   const S = Object.assign({}, DEFAULTS);     // settings
   let image = core.demoImage(320, 320);      // current source (RGBA)
   let imageName = "demo scene";
   let lastArt = "", decoded = null, decodedRaw = null, activeTab = "art", view = "art";
-  let camStream = null, camTimer = 0;
+  let camStream = null, motionTimer = 0, motionSrc = null, motionPaused = false;
+  let themesData = [];
 
-  // ------------------------------------------------ presets
+  // Built-in fallback presets; replaced by skill/themes.json when served over http.
   const PRESETS = {
-    "braille photo": { mode: "braille", alg: "floyd-steinberg", width: 110, contrast: 0.15, sharpen: 0.6 },
-    "classic ascii": { mode: "ascii", charset: "classic", alg: "atkinson", width: 90, contrast: 0.1 },
-    "dense ramp": { mode: "ascii", charset: "dense", alg: "none", width: 110, contrast: 0.1, sharpen: 0.4 },
-    "1-bit mac": { mode: "quadrant", alg: "atkinson", width: 90, threshold: 0.5 },
-    "newsprint": { mode: "half", alg: "halftone8", width: 100 },
+    "readme": { mode: "ascii", width: 72, alg: "atkinson", charset: "classic", contrast: 0.1 },
+    "terminal": { mode: "braille", width: 100, alg: "floyd-steinberg", contrast: 0.15, sharpen: 0.6 },
+    "sketch": { mode: "shape", width: 90, strength: 0.35, contrast: 0.2, sharpen: 0.8 },
+    "retro-gb": { mode: "ansi", width: 80, palette: "gb", alg: "bayer4" },
+    "pico8": { mode: "ansi", width: 96, palette: "pico8", alg: "floyd-steinberg" },
+    "newsprint": { mode: "half", width: 100, alg: "halftone8", contrast: 0.1 },
+    "blueprint": { mode: "edge", width: 100, threshold: 0.16, blur: 0.6 },
+    "1bit-mac": { mode: "quadrant", width: 90, alg: "atkinson", contrast: 0.15 },
+    "amber": { mode: "color", width: 100, palette: "amber", charset: "blocks", alg: "atkinson" },
+    "3d-wire": { mode: "braille", width: 70, contrast: 0.1 },
     "blue noise": { mode: "braille", alg: "bluenoise", width: 100 },
     "hilbert": { mode: "half", alg: "riemersma", width: 100 },
-    "game boy": { mode: "ansi", palette: "gb", alg: "bayer4", width: 90 },
-    "pico-8": { mode: "ansi", palette: "pico8", alg: "floyd-steinberg", width: 90 },
-    "c64": { mode: "ansi", palette: "c64", alg: "atkinson", width: 90 },
-    "truecolor": { mode: "ansi", palette: "", width: 100 },
-    "color ascii": { mode: "color", charset: "classic", palette: "", width: 100, contrast: 0.1 },
-    "sketch": { mode: "edge", threshold: 0.18, width: 100, blur: 0.6 },
+    "color braille": { mode: "braille", color: true, width: 90, contrast: 0.1 },
     "sketch + shade": { mode: "ascii", edges: true, charset: "classic", alg: "atkinson", width: 100 },
-    "amber crt": { mode: "color", palette: "amber", charset: "blocks", width: 100 },
   };
 
   // ------------------------------------------------ populate controls
@@ -43,21 +43,31 @@
   Object.keys(codec.CHARSETS).forEach((c) => opt($("charset"), c, c + "  " + codec.CHARSETS[c].trim().slice(0, 12)));
   opt($("palette"), "", "truecolor (no palette)");
   Object.keys(core.PALETTES).forEach((p) => opt($("palette"), p, p + " (" + core.PALETTES[p].length + ")"));
-  opt($("palette"), "auto", "auto — median cut from image");
+  opt($("palette"), "auto", "auto — median cut + k-means");
+  opt($("palette"), "custom", "custom hex list ↓");
   codec.BANNER_STYLES.forEach((s) => opt($("bannerStyle"), s));
-  Object.keys(PRESETS).forEach((name) => {
-    const b = document.createElement("button");
-    b.textContent = name; b.dataset.preset = name;
-    b.addEventListener("click", () => applyPreset(name));
-    $("presets").appendChild(b);
-  });
+  core.SHAPES.forEach((s) => opt($("shape3d"), s));
+  $("shape3d").value = "torus";
+
+  function buildPresetChips() {
+    $("presets").innerHTML = "";
+    const list = themesData.length ? themesData.map((t) => [t.name, t.settings, t.description]) : Object.keys(PRESETS).map((k) => [k, PRESETS[k], ""]);
+    for (const [name, settings, desc] of list) {
+      const b = document.createElement("button");
+      b.textContent = name; b.dataset.preset = name; b.title = desc || "";
+      b.addEventListener("click", () => applyPreset(name, settings));
+      $("presets").appendChild(b);
+    }
+  }
+  buildPresetChips();
 
   // ------------------------------------------------ settings ⇄ controls
   const BIND = {
     mode: ["mode", "value"], width: ["width", "num"], aspect: ["aspect", "num100"], alg: ["alg", "value"],
     strength: ["strength", "num100"], threshold: ["threshold", "num100"], serpentine: ["serpentine", "bool"],
     charset: ["charset", "value"], customCharset: ["customCharset", "value"], palette: ["palette", "value"],
-    autoN: ["autoN", "num"], edges: ["edges", "bool"], space: ["space", "bool"],
+    autoN: ["autoN", "num"], customPalette: ["customPalette", "value"],
+    edges: ["edges", "bool"], color: ["color", "bool"], space: ["space", "bool"], frame: ["frame", "value"],
     brightness: ["brightness", "num100"], contrast: ["contrast", "num100"], gamma: ["gamma", "num100"],
     sharpen: ["sharpen", "num100"], blur: ["blur", "num10"], invert: ["invert", "bool"], paper: ["paper", "bool"],
   };
@@ -71,7 +81,7 @@
   function writeControl(key) {
     const [id, kind] = BIND[key], el = $(id);
     if (kind === "bool") el.checked = !!S[key];
-    else if (kind === "value") el.value = S[key];
+    else if (kind === "value") el.value = S[key] == null ? "" : S[key];
     else el.value = Math.round(S[key] * SCALE[kind]);
     const out = $(id + "Out");
     if (out) out.textContent = fmt(key, S[key]);
@@ -82,46 +92,59 @@
     return Number(v).toFixed(2);
   }
   function syncAll() { for (const k of Object.keys(BIND)) writeControl(k); reflectUI(); }
-
   for (const key of Object.keys(BIND)) {
     $(BIND[key][0]).addEventListener("input", () => {
       S[key] = readControl(key);
       const out = $(BIND[key][0] + "Out");
       if (out) out.textContent = fmt(key, S[key]);
-      markPreset(null);
-      reflectUI();
-      schedule();
+      markPreset(null); reflectUI(); schedule();
     });
   }
+
+  // Does the UI font have sextant glyphs? (same advance as a full block → yes)
+  const sextantOk = (() => {
+    try {
+      const c = document.createElement("canvas").getContext("2d");
+      c.font = "20px " + getComputedStyle(document.documentElement).getPropertyValue("--mono");
+      return Math.abs(c.measureText("\u{1FB00}").width - c.measureText("█").width) < 0.5;
+    } catch (e) { return true; }
+  })();
 
   // Show only the controls that matter for the current mode.
   function reflectUI() {
     const m = S.mode;
-    const usesCharset = m === "ascii" || m === "blocks" || m === "color";
-    const usesPalette = m === "ansi" || m === "color" || activeTab === "image";
+    const usesCharset = m === "ascii" || m === "blocks" || m === "color" || m === "shape";
+    const usesPalette = m === "ansi" || m === "color" || S.color || activeTab === "image";
     const usesDither = m !== "edge";
     $("charsetRow").style.display = usesCharset ? "" : "none";
     $("paletteRow").style.display = usesPalette ? "" : "none";
     $("autoNRow").style.display = S.palette === "auto" ? "" : "none";
+    $("customPalette").style.display = S.palette === "custom" ? "" : "none";
     $("edges").parentElement.style.display = m === "ascii" || m === "color" || m === "blocks" ? "" : "none";
+    $("color").parentElement.style.display = ["braille", "half", "quadrant", "sextant"].includes(m) ? "" : "none";
     $("space").parentElement.style.display = m === "braille" ? "" : "none";
     $("strength").parentElement.style.display = usesDither ? "" : "none";
-    $("serpentine").parentElement.style.display = usesDither ? "" : "none";
-    $("thresholdOut").parentElement.querySelector("output").textContent = fmt("threshold", S.threshold);
-    $("modeDesc").textContent = codec.MODE_INFO[m];
-    // palette swatches
+    $("serpentine").parentElement.style.display = usesDither && m !== "shape" ? "" : "none";
+    $("modeDesc").textContent = codec.MODE_INFO[m] + (m === "sextant" && !sextantOk ? " — this font lacks sextant glyphs" : "");
     const sw = $("swatches"); sw.innerHTML = "";
-    if (S.palette) {
+    const spec = paletteSpec();
+    if (spec) {
       try {
-        const pal = core.resolvePalette(paletteSpec(), image);
-        pal.forEach((c) => { const s = document.createElement("span"); s.style.background = "rgb(" + c.join(",") + ")"; sw.appendChild(s); });
-      } catch (e) { /* ignore */ }
+        core.resolvePalette(spec, image).forEach((c) => { const s = document.createElement("span"); s.style.background = "rgb(" + c.join(",") + ")"; sw.appendChild(s); });
+      } catch (e) { /* partial custom input */ }
     }
   }
-  function paletteSpec() { return S.palette === "auto" ? "auto:" + S.autoN : S.palette || undefined; }
-
-  function applyPreset(name) {
-    Object.assign(S, DEFAULTS, PRESETS[name]);
+  function paletteSpec() {
+    if (S.palette === "auto") return "auto:" + S.autoN;
+    if (S.palette === "custom") {
+      const ok = S.customPalette.split(/[,\s]+/).filter((x) => /^#?[0-9a-f]{3}([0-9a-f]{3})?$/i.test(x));
+      return ok.length >= 2 ? ok.join(",") : undefined;
+    }
+    return S.palette || undefined;
+  }
+  function applyPreset(name, settings) {
+    Object.assign(S, DEFAULTS, settings);
+    if (S.palette && !core.PALETTES[S.palette] && S.palette !== "auto") { S.customPalette = S.palette; S.palette = "custom"; }
     syncAll(); markPreset(name); schedule();
   }
   function markPreset(name) {
@@ -133,38 +156,69 @@
     return {
       mode: S.mode, width: S.width, aspect: S.aspect, alg: S.alg, strength: S.strength, threshold: S.threshold,
       serpentine: S.serpentine,
-      charset: [...S.customCharset].length >= 2 ? S.customCharset : S.charset,
-      palette: paletteSpec(), edges: S.edges, space: S.space,
+      charset: [...S.customCharset].length >= 2 ? S.customCharset : (S.mode === "shape" ? undefined : S.charset),
+      palette: paletteSpec(), edges: S.edges, color: S.color, space: S.space,
       brightness: S.brightness, contrast: S.contrast, gamma: S.gamma, sharpen: S.sharpen, blur: S.blur,
       invert: S.invert, paper: S.paper,
     };
   }
+  function finish(text) { return S.frame ? codec.frame(text, { style: S.frame }) : text; }
 
-  // ------------------------------------------------ render: text art
-  let pending = 0;
-  function schedule() { clearTimeout(pending); pending = setTimeout(render, 16); }
-  function render() {
-    if (activeTab === "image") { renderImage(); return; }
-    if (activeTab !== "art") return;
-    const opts = artOpts();
-    const t0 = performance.now();
-    let text;
-    try { text = codec.render(image, opts); }
-    catch (e) { $("art").textContent = "error: " + e.message; return; }
-    lastArt = text;
-    const pre = $("art");
-    pre.classList.toggle("paper", opts.paper);
-    pre.classList.toggle("blocky", opts.mode === "ansi" || opts.mode === "half" || opts.mode === "quadrant" || opts.mode === "sextant");
-    if (opts.mode === "ansi" || opts.mode === "color") pre.innerHTML = ansiToHtml(text);
-    else pre.textContent = text;
-    const lines = text.split("\n");
-    const cols = [...codec.stripAnsi(lines[0] || "")].length;
-    $("artInfo").innerHTML =
-      cols + "×" + lines.length + " chars · " + (performance.now() - t0).toFixed(0) + " ms · " +
-      "<code>" + escapeHtml(cliCommand()) + "</code>";
-    drawSource();
+  // ------------------------------------------------ worker (optional)
+  let worker = null, workerSeq = 0;
+  const workerJobs = new Map();
+  try {
+    if (location.protocol !== "file:") {
+      worker = new Worker("worker.js");
+      worker.onmessage = (e) => { const j = workerJobs.get(e.data.id); if (j) { workerJobs.delete(e.data.id); e.data.error ? j.reject(new Error(e.data.error)) : j.resolve(e.data); } };
+      worker.onerror = () => { worker = null; };
+    }
+  } catch (e) { worker = null; }
+  function renderAsync(img, opts) {
+    if (!worker) return Promise.resolve({ text: codec.render(img, opts) });
+    const id = ++workerSeq;
+    return new Promise((resolve, reject) => {
+      workerJobs.set(id, { resolve, reject });
+      worker.postMessage({ id, kind: "render", image: { data: img.data, width: img.width, height: img.height }, opts });
+    });
   }
 
+  // ------------------------------------------------ render: text art
+  let pending = 0, inflight = false, dirty = false;
+  function schedule() { clearTimeout(pending); pending = setTimeout(renderScheduled, 16); }
+  function renderScheduled() {
+    if (activeTab === "image") { renderImage(); return; }
+    if (activeTab === "3d") { render3d(); return; }
+    if (activeTab === "compare") { renderCompare(); return; }
+    if (activeTab !== "art") return;
+    if (inflight) { dirty = true; return; }
+    inflight = true;
+    const t0 = performance.now();
+    renderAsync(image, artOpts()).then((r) => showArt(r.text, performance.now() - t0)).catch((e) => { $("art").textContent = "error: " + e.message; })
+      .finally(() => { inflight = false; if (dirty) { dirty = false; schedule(); } });
+  }
+  // Synchronous render (QA harness, initial paint).
+  function render() {
+    if (activeTab === "image") { renderImage(); return; }
+    if (activeTab === "3d") { render3d(); return; }
+    if (activeTab === "compare") { renderCompare(); return; }
+    if (activeTab !== "art") return;
+    const t0 = performance.now();
+    try { showArt(codec.render(image, artOpts()), performance.now() - t0); }
+    catch (e) { $("art").textContent = "error: " + e.message; }
+  }
+  function showArt(text, ms) {
+    text = finish(text);
+    lastArt = text;
+    const pre = $("art"), m = S.mode;
+    pre.classList.toggle("paper", S.paper);
+    pre.classList.toggle("blocky", m === "ansi" || m === "half" || m === "quadrant" || m === "sextant");
+    if (/\x1b\[/.test(text)) pre.innerHTML = ansiToHtml(text); else pre.textContent = text;
+    const lines = text.split("\n");
+    const cols = [...codec.stripAnsi(lines[0] || "")].length;
+    $("artInfo").innerHTML = cols + "×" + lines.length + " chars · " + ms.toFixed(0) + " ms" + (worker ? " · worker" : "") + " · <code>" + escapeHtml(cliCommand()) + "</code>";
+    drawSource();
+  }
   function escapeHtml(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
   function ansiToHtml(text) {
     return text.split("\n").map((line) =>
@@ -178,13 +232,14 @@
   // Source overlay for the "source"/"split" views — scaled to the art's box.
   function drawSource() {
     const cv = $("srcCanvas"), pre = $("art");
-    if (view === "art") { cv.hidden = true; return; }
+    if (view === "art") { cv.hidden = true; $("stage").classList.remove("split", "cropping"); pre.style.visibility = "visible"; return; }
     cv.hidden = false;
     const w = Math.max(1, pre.scrollWidth - 32), h = Math.max(1, pre.scrollHeight - 32);
     cv.width = image.width; cv.height = image.height;
     cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0);
     cv.style.width = w + "px"; cv.style.height = h + "px";
     $("stage").classList.toggle("split", view === "split");
+    $("stage").classList.toggle("cropping", view === "source");
     pre.style.visibility = view === "source" ? "hidden" : "visible";
   }
   for (const [id, v] of [["viewArt", "art"], ["viewSrc", "source"], ["viewSplit", "split"]]) {
@@ -192,8 +247,57 @@
       view = v;
       ["viewArt", "viewSrc", "viewSplit"].forEach((x) => $(x).classList.toggle("active", x === id));
       drawSource();
+      if (v !== "source") { cropSel = null; $("cropBox").hidden = true; $("cropBtn").disabled = true; }
     });
   }
+
+  // ------------------------------------------------ crop / rotate / flip
+  let cropSel = null, cropStart = null;
+  const stage = $("stage");
+  stage.addEventListener("mousedown", (e) => {
+    if (view !== "source") return;
+    const r = $("srcCanvas").getBoundingClientRect();
+    cropStart = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+    cropSel = null;
+  });
+  stage.addEventListener("mousemove", (e) => {
+    if (!cropStart || view !== "source") return;
+    const r = $("srcCanvas").getBoundingClientRect();
+    const cur = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+    const clamp = (v) => Math.max(0, Math.min(1, v));
+    const x0 = clamp(Math.min(cropStart[0], cur[0])), y0 = clamp(Math.min(cropStart[1], cur[1]));
+    const x1 = clamp(Math.max(cropStart[0], cur[0])), y1 = clamp(Math.max(cropStart[1], cur[1]));
+    cropSel = [x0, y0, x1, y1];
+    const box = $("cropBox"), sr = stage.getBoundingClientRect();
+    box.hidden = false;
+    box.style.left = r.left - sr.left + stage.scrollLeft + x0 * r.width + "px";
+    box.style.top = r.top - sr.top + stage.scrollTop + y0 * r.height + "px";
+    box.style.width = (x1 - x0) * r.width + "px"; box.style.height = (y1 - y0) * r.height + "px";
+    $("cropBtn").disabled = !(x1 - x0 > 0.02 && y1 - y0 > 0.02);
+  });
+  window.addEventListener("mouseup", () => { cropStart = null; });
+  function cropTo(x0, y0, x1, y1) {
+    const sx = Math.floor(x0 * image.width), sy = Math.floor(y0 * image.height);
+    const w = Math.max(1, Math.round((x1 - x0) * image.width)), h = Math.max(1, Math.round((y1 - y0) * image.height));
+    const out = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) out.set(image.data.subarray(((sy + y) * image.width + sx) * 4, ((sy + y) * image.width + sx + w) * 4), y * w * 4);
+    setImage({ data: out, width: w, height: h }, imageName.replace(/ \(cropped\)$/, "") + " (cropped)");
+  }
+  $("cropBtn").addEventListener("click", () => {
+    if (!cropSel) return;
+    const sel = cropSel; cropSel = null; $("cropBox").hidden = true; $("cropBtn").disabled = true;
+    cropTo(sel[0], sel[1], sel[2], sel[3]);
+  });
+  function transform(fn, w2, h2) {
+    const { width: w, height: h } = image, out = new Uint8ClampedArray(w2 * h2 * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const s = (y * w + x) * 4, d = fn(x, y) * 4;
+      out[d] = image.data[s]; out[d + 1] = image.data[s + 1]; out[d + 2] = image.data[s + 2]; out[d + 3] = image.data[s + 3];
+    }
+    setImage({ data: out, width: w2, height: h2 }, imageName);
+  }
+  $("rotBtn").addEventListener("click", () => { const { width: w, height: h } = image; transform((x, y) => x * h + (h - 1 - y), h, w); });
+  $("flipBtn").addEventListener("click", () => { const { width: w, height: h } = image; transform((x, y) => y * w + (w - 1 - x), w, h); });
 
   // ------------------------------------------------ render: dithered image
   function renderImage() {
@@ -207,7 +311,9 @@
       src = codec.imageFromGray(core.adjustGray(g, opts));
     }
     const t0 = performance.now();
-    const out = core.ditherRGB(src, { alg: opts.alg, palette: opts.palette || "bw", strength: opts.strength, serpentine: opts.serpentine });
+    let out;
+    try { out = core.ditherRGB(src, { alg: opts.alg, palette: opts.palette || "bw", strength: opts.strength, serpentine: opts.serpentine }); }
+    catch (e) { $("imgInfo").textContent = "error: " + e.message; return; }
     drawTo($("ditherCanvas"), out);
     $("imgInfo").textContent = out.width + "×" + out.height + " px · " + out.palette.length + " colors · " + opts.alg + " · " + (performance.now() - t0).toFixed(0) + " ms";
   }
@@ -219,14 +325,78 @@
   }
   $("pxWidth").addEventListener("input", () => { if (activeTab === "image") renderImage(); });
   $("dlPng").addEventListener("click", () => {
-    const k = Math.max(1, Math.min(16, Number($("pxScale").value) || 1));
-    const c = $("ditherCanvas");
+    const k = Math.max(1, Math.min(16, Number($("pxScale").value) || 1)), c = $("ditherCanvas");
     if (k === 1) { c.toBlob((b) => download("ditherlab.png", b)); return; }
     const big = document.createElement("canvas");
     big.width = c.width * k; big.height = c.height * k;
     const ctx = big.getContext("2d"); ctx.imageSmoothingEnabled = false; ctx.drawImage(c, 0, 0, big.width, big.height);
     big.toBlob((b) => download("ditherlab@" + k + "x.png", b));
   });
+
+  // ------------------------------------------------ render: compare gallery
+  let cmpKind = "algs";
+  function renderCompare() {
+    const g = $("gallery"); g.innerHTML = "";
+    const base = artOpts();
+    const small = core.resampleRGBA(image, 160, Math.max(1, Math.round((image.height / image.width) * 160)));
+    let items;
+    if (cmpKind === "algs") items = core.ALGORITHMS.map((a) => [a, Object.assign({}, base, { alg: a, width: 60 })]);
+    else if (cmpKind === "modes") items = codec.MODES.map((m) => [m, Object.assign({}, base, { mode: m, width: 60, charset: m === "shape" ? undefined : base.charset })]);
+    else items = [""].concat(Object.keys(core.PALETTES), ["auto:8"]).map((p) => [p || "truecolor", Object.assign({}, base, { mode: base.mode === "ansi" || base.mode === "color" ? base.mode : "ansi", palette: p || undefined, width: 60 })]);
+    for (const [label, opts] of items) {
+      const card = document.createElement("div"); card.className = "card";
+      const pre = document.createElement("pre");
+      if (["ansi", "half", "quadrant", "sextant"].includes(opts.mode)) pre.classList.add("blocky");
+      const t0 = performance.now();
+      let txt = "";
+      try { txt = codec.render(small, opts); } catch (e) { txt = "error: " + e.message; }
+      if (/\x1b\[/.test(txt)) pre.innerHTML = ansiToHtml(txt); else pre.textContent = txt;
+      const cap = document.createElement("div"); cap.className = "cap";
+      cap.innerHTML = "<span>" + escapeHtml(label) + "</span><small>" + (performance.now() - t0).toFixed(0) + " ms</small>";
+      card.append(pre, cap);
+      const isActive = cmpKind === "algs" ? label === S.alg : cmpKind === "modes" ? label === S.mode : (label === "truecolor" ? !S.palette : label === (S.palette === "auto" ? "auto:8" : S.palette));
+      card.classList.toggle("active", isActive);
+      card.addEventListener("click", () => {
+        if (cmpKind === "algs") S.alg = label;
+        else if (cmpKind === "modes") S.mode = label;
+        else if (label === "truecolor") S.palette = "";
+        else if (label.startsWith("auto")) { S.palette = "auto"; S.autoN = 8; }
+        else S.palette = label;
+        if (cmpKind === "palettes" && !(S.mode === "ansi" || S.mode === "color")) S.mode = "ansi";
+        syncAll(); markPreset(null);
+        document.querySelector('#tabs button[data-tab="art"]').click();
+      });
+      g.appendChild(card);
+    }
+  }
+  for (const [id, k] of [["cmpAlgs", "algs"], ["cmpModes", "modes"], ["cmpPalettes", "palettes"]]) {
+    $(id).addEventListener("click", () => { cmpKind = k; ["cmpAlgs", "cmpModes", "cmpPalettes"].forEach((x) => $(x).classList.toggle("active", x === id)); renderCompare(); });
+  }
+  $("cmpRefresh").addEventListener("click", renderCompare);
+
+  // ------------------------------------------------ render: 3D
+  let spinTimer = 0, spinT = 0, last3d = null;
+  function render3d() {
+    const shape = $("shape3d").value;
+    const rx = Number($("rx").value) / 100 + spinT * 0.9, ry = Number($("ry").value) / 100 + spinT * 1.7;
+    const t0 = performance.now();
+    const img = core.render3d({ shape, rx, ry, zoom: Number($("zoom3d").value) / 100, width: 200, height: 200 });
+    last3d = img;
+    const opts = artOpts(); opts.width = Math.min(opts.width, 120);
+    let txt;
+    try { txt = finish(codec.render(img, opts)); } catch (e) { txt = "error: " + e.message; }
+    const pre = $("art3d");
+    pre.classList.toggle("blocky", ["ansi", "half", "quadrant", "sextant"].includes(S.mode));
+    if (/\x1b\[/.test(txt)) pre.innerHTML = ansiToHtml(txt); else pre.textContent = txt;
+    $("info3d").textContent = shape + " · rx " + rx.toFixed(2) + " ry " + ry.toFixed(2) + " · " + S.mode + " · " + (performance.now() - t0).toFixed(0) + " ms · ditherlab 3d " + shape + " --rx " + rx.toFixed(2) + " --ry " + ry.toFixed(2) + " --mode " + S.mode + " -w " + opts.width;
+  }
+  for (const id of ["shape3d", "rx", "ry", "zoom3d"]) $(id).addEventListener("input", () => { if (activeTab === "3d") render3d(); });
+  $("spin3d").addEventListener("change", () => {
+    clearInterval(spinTimer);
+    if ($("spin3d").checked) spinTimer = setInterval(() => { spinT += 0.04; if (activeTab === "3d") render3d(); }, 80);
+  });
+  $("use3d").addEventListener("click", () => { if (last3d) { stopMotion(); setImage(last3d, "3d " + $("shape3d").value); document.querySelector('#tabs button[data-tab="art"]').click(); } });
+  $("copy3d").addEventListener("click", () => copyText(codec.stripAnsi($("art3d").textContent), $("copy3d")));
 
   // ------------------------------------------------ tabs
   for (const btn of document.querySelectorAll("#tabs button")) {
@@ -236,21 +406,26 @@
       document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + activeTab));
       reflectUI();
       if (activeTab === "banner") renderBanner();
+      if (activeTab === "themes") renderThemes();
       schedule();
     });
   }
 
-  // ------------------------------------------------ image loading
+  // ------------------------------------------------ image / video loading
   function setImage(img, name) {
     image = img; imageName = name;
     $("filename").textContent = name + " · " + img.width + "×" + img.height;
     reflectUI(); schedule();
   }
   function loadBlob(blob, name) {
-    if (!blob || !blob.type.startsWith("image/")) return;
+    if (!blob) return;
+    if (blob.type.startsWith("video/")) { startVideo(blob, name); return; }
+    if (!blob.type.startsWith("image/")) return;
+    if (blob.type === "image/gif" && typeof ImageDecoder !== "undefined") { startGif(blob, name); return; }
     const url = URL.createObjectURL(blob);
     const im = new Image();
     im.onload = () => {
+      stopMotion();
       const MAX = 1600, k = Math.min(1, MAX / Math.max(im.width, im.height));
       const cv = document.createElement("canvas");
       cv.width = Math.max(1, Math.round(im.width * k)); cv.height = Math.max(1, Math.round(im.height * k));
@@ -261,8 +436,13 @@
     };
     im.src = url;
   }
-  $("file").addEventListener("change", (e) => loadBlob(e.target.files[0], e.target.files[0] && e.target.files[0].name));
-  $("useDemo").addEventListener("click", () => { stopCam(); setImage(core.demoImage(320, 320), "demo scene"); });
+  function isTextFile(f) { return /\.(txt|ans|asc|nfo)$/i.test(f.name || "") || (f.type || "").startsWith("text/"); }
+  $("file").addEventListener("change", (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (isTextFile(f)) f.text().then(decodeFromText); else loadBlob(f, f.name);
+  });
+  $("useDemo").addEventListener("click", () => { stopMotion(); setImage(core.demoImage(320, 320), "demo scene"); });
   const drop = $("drop");
   drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
   for (const ev of ["dragover", "dragleave", "drop"]) {
@@ -272,48 +452,108 @@
       if (ev !== "drop") return;
       const f = e.dataTransfer.files[0];
       if (!f) return;
-      if (f.type.startsWith("image/")) loadBlob(f, f.name);
-      else if (/\.(txt|ans|asc|nfo)$/i.test(f.name) || f.type.startsWith("text/")) {
-        f.text().then((t) => { $("decodeIn").value = t; document.querySelector('#tabs button[data-tab="decode"]').click(); doDecode(); });
-      }
+      if (isTextFile(f)) f.text().then(decodeFromText); else loadBlob(f, f.name);
     });
   }
+  function decodeFromText(t) { $("decodeIn").value = t; document.querySelector('#tabs button[data-tab="decode"]').click(); doDecode(); }
   window.addEventListener("paste", (e) => {
-    if (e.target === $("decodeIn") || e.target === $("bannerText") || e.target === $("customCharset")) return;
+    if (e.target.matches("input, textarea")) return;
     const items = e.clipboardData && e.clipboardData.items;
     if (!items) return;
     for (const it of items) if (it.type.startsWith("image/")) { loadBlob(it.getAsFile(), "clipboard image"); e.preventDefault(); return; }
   });
 
-  // ------------------------------------------------ webcam
-  async function startCam() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast("webcam not available here"); return; }
-    try {
-      camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
-    } catch (e) { toast("webcam blocked: " + e.message); return; }
-    const v = $("cam"); v.srcObject = camStream; v.hidden = false; await v.play();
-    $("camShot").hidden = false; $("camBtn").textContent = "stop";
-    const cv = document.createElement("canvas"), ctx = cv.getContext("2d");
+  // Motion sources: webcam, video file, animated GIF — frames flow through the same pipeline.
+  const grabCanvas = document.createElement("canvas");
+  function grabFrom(el, w) {
+    const ctx = grabCanvas.getContext("2d");
+    const vw = el.videoWidth || el.displayWidth || el.width, vh = el.videoHeight || el.displayHeight || el.height;
+    if (!vw || !vh) return null;
+    grabCanvas.width = w; grabCanvas.height = Math.max(1, Math.round((vh / vw) * w));
+    ctx.drawImage(el, 0, 0, grabCanvas.width, grabCanvas.height);
+    const d = ctx.getImageData(0, 0, grabCanvas.width, grabCanvas.height);
+    return { data: d.data, width: d.width, height: d.height };
+  }
+  function motionLoop(getFrame, name) {
+    clearTimeout(motionTimer);
+    $("motion").hidden = false;
     const tick = () => {
-      if (!camStream) return;
-      cv.width = 320; cv.height = Math.round((v.videoHeight / v.videoWidth) * 320) || 240;
-      ctx.drawImage(v, 0, 0, cv.width, cv.height);
-      const d = ctx.getImageData(0, 0, cv.width, cv.height);
-      image = { data: d.data, width: d.width, height: d.height }; imageName = "webcam";
-      $("filename").textContent = "webcam · live";
-      render();
-      camTimer = setTimeout(tick, 120);
+      if (!motionSrc) return;
+      if (!motionPaused) {
+        const f = getFrame();
+        if (f) { image = f; imageName = name; $("filename").textContent = name + " · live " + f.width + "×" + f.height; if (!inflight) renderScheduled(); }
+      }
+      motionTimer = setTimeout(tick, 1000 / (Number($("fps").value) || 10));
     };
     tick();
   }
-  function stopCam() {
-    if (!camStream) return;
-    clearTimeout(camTimer);
-    camStream.getTracks().forEach((t) => t.stop()); camStream = null;
-    $("cam").hidden = true; $("camShot").hidden = true; $("camBtn").textContent = "webcam";
+  function stopMotion() {
+    clearTimeout(motionTimer); motionSrc = null; motionPaused = false;
+    if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
+    $("cam").hidden = true; $("vid").hidden = true; $("vid").pause(); $("motion").hidden = true;
+    $("camBtn").textContent = "webcam"; $("playBtn").textContent = "▶ pause";
   }
-  $("camBtn").addEventListener("click", () => (camStream ? stopCam() : startCam()));
-  $("camShot").addEventListener("click", () => { const snap = image; stopCam(); setImage(snap, "webcam frame"); });
+  async function startCam() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast("webcam not available here"); return; }
+    stopMotion();
+    try { camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false }); }
+    catch (e) { toast("webcam blocked: " + e.message); return; }
+    const v = $("cam"); v.srcObject = camStream; v.hidden = false; await v.play();
+    $("camBtn").textContent = "stop";
+    motionSrc = "cam";
+    motionLoop(() => grabFrom(v, 320), "webcam");
+  }
+  function startVideo(blob, name) {
+    stopMotion();
+    const v = $("vid"); v.src = URL.createObjectURL(blob); v.hidden = false; v.muted = true;
+    v.play().catch(() => {});
+    motionSrc = "video";
+    motionLoop(() => (v.readyState >= 2 ? grabFrom(v, 320) : null), name || "video");
+  }
+  async function startGif(blob, name) {
+    stopMotion();
+    try {
+      const dec = new ImageDecoder({ data: await blob.arrayBuffer(), type: "image/gif" });
+      await dec.tracks.ready;
+      const n = dec.tracks.selectedTrack.frameCount || 1;
+      if (n <= 1) { const f = await dec.decode({ frameIndex: 0 }); setImage(grabFrom(f.image, 320), name); return; }
+      let i = 0, frame = (await dec.decode({ frameIndex: 0 })).image, busy = false;
+      motionSrc = "gif";
+      motionLoop(() => {
+        const out = grabFrom(frame, 320);
+        if (!busy) { busy = true; dec.decode({ frameIndex: ++i % n }).then((r) => { frame = r.image; busy = false; }).catch(() => { busy = false; }); }
+        return out;
+      }, name || "gif");
+    } catch (e) { toast("GIF frames unavailable: " + e.message); }
+  }
+  $("camBtn").addEventListener("click", () => (camStream ? stopMotion() : startCam()));
+  $("playBtn").addEventListener("click", () => {
+    motionPaused = !motionPaused; $("playBtn").textContent = motionPaused ? "▶ play" : "▶ pause";
+    if (motionSrc === "video") { const v = $("vid"); motionPaused ? v.pause() : v.play(); }
+  });
+
+  // Record the rendered art as an animated GIF (frames straight from the preview).
+  $("recBtn").addEventListener("click", async () => {
+    const secs = Math.max(1, Math.min(20, Number($("recSecs").value) || 4)), fps = Math.max(1, Math.min(30, Number($("fps").value) || 10));
+    const total = Math.round(secs * fps), frames = [];
+    $("recBtn").classList.add("rec");
+    const t0 = performance.now();
+    for (let i = 0; i < total; i++) {
+      await new Promise((r) => setTimeout(r, Math.max(0, t0 + (i * 1000) / fps - performance.now())));
+      const cv = artToCanvas(lastArt, { paper: S.paper, size: 12 });
+      const d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height);
+      frames.push({ data: d.data, width: d.width, height: d.height });
+      $("recBtn").textContent = "● " + (i + 1) + "/" + total;
+    }
+    try {
+      const w = frames[0].width, h = frames[0].height;
+      const same = frames.filter((f) => f.width === w && f.height === h);
+      const gif = Gif.fromImages(same, { delay: Math.round(100 / fps), maxColors: 64 });
+      download("ditherlab-" + S.mode + ".gif", new Blob([gif], { type: "image/gif" }));
+      toast("GIF: " + same.length + " frames, " + (gif.length / 1024).toFixed(0) + " KB");
+    } catch (e) { toast("GIF failed: " + e.message); }
+    $("recBtn").classList.remove("rec"); $("recBtn").textContent = "● record gif";
+  });
 
   // ------------------------------------------------ outputs
   function download(name, data, type) {
@@ -324,10 +564,7 @@
   }
   async function copyText(text, btn, label) {
     try { await navigator.clipboard.writeText(text); }
-    catch (e) {
-      const ta = document.createElement("textarea");
-      ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
-    }
+    catch (e) { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
     if (btn) flash(btn, label || "copied!");
     toast(label || "copied to clipboard");
   }
@@ -339,7 +576,7 @@
   let toastTimer = 0;
   function toast(msg) {
     const t = $("toast"); t.textContent = msg; t.classList.add("show");
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1600);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
   }
 
   // The CLI line that reproduces the current settings — for humans and agents alike.
@@ -348,10 +585,12 @@
     parts.push("-w", o.width);
     if (o.alg !== d.alg) parts.push("-a", o.alg);
     if (o.strength !== 1) parts.push("--strength", o.strength);
-    if ((o.mode === "ascii" || o.mode === "color") && o.charset !== "classic") parts.push("-c", JSON.stringify(o.charset));
-    if (o.palette && (o.mode === "ansi" || o.mode === "color")) parts.push("-p", o.palette);
+    if (o.charset && o.charset !== "classic") parts.push("-c", JSON.stringify(o.charset));
+    if (o.palette && (o.mode === "ansi" || o.mode === "color" || o.color)) parts.push("-p", JSON.stringify(o.palette));
     if (o.edges) parts.push("--edges");
+    if (o.color) parts.push("--color");
     if (o.space) parts.push("--space");
+    if (S.frame) parts.push("--frame", S.frame);
     if (o.aspect !== 0.5) parts.push("--aspect", o.aspect);
     if (o.threshold !== 0.5) parts.push("--threshold", o.threshold);
     if (o.brightness) parts.push("--brightness", o.brightness);
@@ -364,7 +603,6 @@
     if (!o.serpentine) parts.push("--no-serpentine");
     return parts.join(" ");
   }
-
   $("copyArt").addEventListener("click", () => copyText(codec.stripAnsi(lastArt), $("copyArt")));
   $("copyCli").addEventListener("click", () => copyText(cliCommand(), $("copyCli"), "CLI copied"));
   $("dlMenuBtn").addEventListener("click", (e) => { e.stopPropagation(); $("dlMenuBtn").parentElement.classList.toggle("open"); });
@@ -380,16 +618,17 @@
     });
   }
 
-  // Text art → canvas using the real monospace font (so exported PNGs match the preview).
+  // Text art → canvas using the real monospace font (exported PNGs match the preview).
   function artToCanvas(text, opts) {
-    const size = 14, lines = text.split("\n"), cv = document.createElement("canvas"), ctx = cv.getContext("2d");
-    ctx.font = size + "px " + getComputedStyle($("art")).fontFamily;
+    const size = opts.size || 14, lines = text.split("\n"), cv = document.createElement("canvas"), ctx = cv.getContext("2d");
+    const font = size + "px " + getComputedStyle($("art")).fontFamily;
+    ctx.font = font;
     const cw = ctx.measureText("█").width || size * 0.6, lh = size;
     const cols = Math.max.apply(null, lines.map((l) => [...codec.stripAnsi(l)].length).concat([1]));
     const pad = 16;
     cv.width = Math.ceil(cols * cw + pad * 2); cv.height = Math.ceil(lines.length * lh + pad * 2);
     ctx.fillStyle = opts.paper ? "#f4f1ea" : "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
-    ctx.font = size + "px " + getComputedStyle($("art")).fontFamily; ctx.textBaseline = "top";
+    ctx.font = font; ctx.textBaseline = "top";
     lines.forEach((line, i) => {
       let x = pad;
       for (const r of codec.parseAnsiLine(line)) {
@@ -403,7 +642,6 @@
     return cv;
   }
 
-  // zoom + fit
   $("zoom").addEventListener("input", () => { $("zoomOut").textContent = $("zoom").value; $("art").style.fontSize = $("zoom").value + "px"; drawSource(); });
   $("fitBtn").addEventListener("click", () => {
     const cols = [...codec.stripAnsi(lastArt.split("\n")[0] || "")].length || 1;
@@ -434,29 +672,77 @@
   $("decodeIn").addEventListener("input", () => { clearTimeout(pending); pending = setTimeout(doDecode, 300); });
   $("undither").addEventListener("input", applyUndither);
   $("dlDecoded").addEventListener("click", () => $("decodeCanvas").toBlob((b) => download("decoded.png", b)));
-  $("reencodeBtn").addEventListener("click", () => {
-    if (!decoded) return;
-    setImage(decoded, "decoded art");
-    document.querySelector('#tabs button[data-tab="art"]').click();
-  });
+  $("reencodeBtn").addEventListener("click", () => { if (decoded) { stopMotion(); setImage(decoded, "decoded art"); document.querySelector('#tabs button[data-tab="art"]').click(); } });
 
-  // ------------------------------------------------ banner
+  // ------------------------------------------------ banner (bitmap font, or any browser font → current mode)
   function renderBanner() {
+    const text = $("bannerText").value || " ", font = $("bannerFont").value, bitmap = font === "bitmap";
+    $("bannerStyleRow").style.display = bitmap ? "" : "none";
+    $("bannerCharRow").style.display = bitmap ? "" : "none";
     try {
-      $("banner").textContent = codec.renderBanner($("bannerText").value || " ", {
-        style: $("bannerStyle").value, scale: Number($("bannerScale").value) || 1, char: $("bannerChar").value || "█",
-      });
+      if (bitmap) {
+        $("banner").textContent = finish(codec.renderBanner(text, { style: $("bannerStyle").value, scale: Number($("bannerScale").value) || 1, char: $("bannerChar").value || "█" }));
+        $("bannerInfo").innerHTML = "5×7 bitmap font · <code>ditherlab text " + escapeHtml(JSON.stringify(text)) + ($("bannerStyle").value !== "block" ? " --style " + $("bannerStyle").value : "") + "</code>";
+        return;
+      }
+      const cv = document.createElement("canvas"), ctx = cv.getContext("2d");
+      const px = 120 * (Number($("bannerScale").value) || 1);
+      ctx.font = "bold " + px + "px " + font;
+      const w = Math.ceil(ctx.measureText(text).width + px * 0.4), h = Math.ceil(px * 1.35);
+      cv.width = w; cv.height = h;
+      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#fff"; ctx.font = "bold " + px + "px " + font; ctx.textBaseline = "middle"; ctx.fillText(text, px * 0.2, h / 2);
+      const d = ctx.getImageData(0, 0, w, h);
+      const opts = artOpts(); opts.width = Math.min(S.width, 140);
+      const art = finish(codec.render({ data: d.data, width: w, height: h }, opts));
+      const pre = $("banner");
+      if (/\x1b\[/.test(art)) pre.innerHTML = ansiToHtml(art); else pre.textContent = art;
+      $("bannerInfo").textContent = "browser font → " + S.mode + " · " + opts.width + " cols · the banner went through the same pipeline as any image";
     } catch (e) { $("banner").textContent = "error: " + e.message; }
   }
-  for (const id of ["bannerText", "bannerStyle", "bannerScale", "bannerChar"]) $(id).addEventListener("input", renderBanner);
-  $("copyBanner").addEventListener("click", () => copyText($("banner").textContent, $("copyBanner")));
+  for (const id of ["bannerText", "bannerFont", "bannerStyle", "bannerScale", "bannerChar"]) $(id).addEventListener("input", renderBanner);
+  $("copyBanner").addEventListener("click", () => copyText(codec.stripAnsi($("banner").textContent), $("copyBanner")));
 
-  // ------------------------------------------------ theme, share link, keys
+  // ------------------------------------------------ themes tab
+  function renderThemes() {
+    const list = $("themeList"); list.innerHTML = "";
+    const items = themesData.length ? themesData : Object.keys(PRESETS).map((k) => ({ name: k, settings: PRESETS[k], description: "built-in preset (serve the UI over http to load skill/themes.json)" }));
+    for (const t of items) {
+      const card = document.createElement("div"); card.className = "card theme-card";
+      const s = t.settings || {};
+      const flags = Object.keys(s).map((k) => (typeof s[k] === "boolean" ? (s[k] ? "--" + k : "") : "--" + k + " " + s[k])).filter(Boolean).join(" ");
+      let html = "<div class='body'><h3><span>" + escapeHtml(t.name) + "</span><button>apply</button></h3>";
+      if (t.description) html += "<div>" + escapeHtml(t.description) + "</div>";
+      if (t.use_when) html += "<div><b>use when:</b> " + escapeHtml(t.use_when) + "</div>";
+      html += "<code>" + escapeHtml(flags) + "</code>";
+      if (t.freehand) {
+        if (t.freehand.ramp) html += "<div><b>freehand ramp:</b> <code>" + escapeHtml(JSON.stringify(t.freehand.ramp)) + "</code></div>";
+        if (t.freehand.strokes) html += "<div><b>strokes:</b> " + escapeHtml(t.freehand.strokes) + "</div>";
+        if (t.freehand.rules && t.freehand.rules.length) html += "<ul>" + t.freehand.rules.map((r) => "<li>" + escapeHtml(r) + "</li>").join("") + "</ul>";
+      }
+      html += "</div>";
+      card.innerHTML = html;
+      card.querySelector("button").addEventListener("click", () => { applyPreset(t.name, t.settings); document.querySelector('#tabs button[data-tab="art"]').click(); });
+      list.appendChild(card);
+    }
+  }
+  $("saveThemeBtn").addEventListener("click", () => {
+    const name = prompt("theme name (kebab-case):", "my-theme");
+    if (!name) return;
+    const desc = prompt("one-line description:", "") || "";
+    const o = artOpts(), settings = {};
+    for (const k of Object.keys(o)) if (o[k] !== undefined && o[k] !== DEFAULTS[k] && k !== "serpentine") settings[k] = o[k];
+    if (S.frame) settings.frame = S.frame;
+    const theme = { name, description: desc, use_when: "", settings, freehand: { ramp: "", strokes: "", rules: [] }, example_command: "ditherlab " + o.mode + " image.png --theme " + name };
+    download(name + ".theme.json", JSON.stringify({ themes: [theme] }, null, 2), "application/json");
+    toast("theme JSON downloaded — merge it into ~/.ditherlab/themes.json or skill/themes.json");
+  });
+
+  // ------------------------------------------------ theme, share link, keys, PWA
   const THEME_KEY = "ditherlab.theme";
   function setTheme(t) { document.documentElement.dataset.theme = t; try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* private mode */ } }
   try { if (localStorage.getItem(THEME_KEY) === "light") setTheme("light"); } catch (e) { /* ignore */ }
   $("themeBtn").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light"));
-
   function encodeState() {
     const diff = {};
     for (const k of Object.keys(DEFAULTS)) if (S[k] !== DEFAULTS[k]) diff[k] = S[k];
@@ -464,18 +750,14 @@
   }
   function decodeState() {
     if (!location.hash || location.hash.length < 3) return false;
-    try { Object.assign(S, DEFAULTS, JSON.parse(decodeURIComponent(location.hash.slice(1)))); return true; }
-    catch (e) { return false; }
+    try { Object.assign(S, DEFAULTS, JSON.parse(decodeURIComponent(location.hash.slice(1)))); return true; } catch (e) { return false; }
   }
   $("shareBtn").addEventListener("click", () => {
     const url = location.href.split("#")[0] + encodeState();
     history.replaceState(null, "", url);
     copyText(url, null, "share link copied (settings only, not the image)");
   });
-  $("resetTone").addEventListener("click", () => {
-    for (const k of ["brightness", "contrast", "gamma", "sharpen", "blur", "invert", "paper"]) S[k] = DEFAULTS[k];
-    syncAll(); schedule();
-  });
+  $("resetTone").addEventListener("click", () => { for (const k of ["brightness", "contrast", "gamma", "sharpen", "blur", "invert", "paper"]) S[k] = DEFAULTS[k]; syncAll(); schedule(); });
   window.addEventListener("keydown", (e) => {
     if (e.target.matches("input, textarea, select")) return;
     if (e.key === "c" && !e.ctrlKey && !e.metaKey && activeTab === "art") $("copyArt").click();
@@ -483,9 +765,15 @@
     if (e.key === "f") $("fitBtn").click();
     if (e.key === "d") $("useDemo").click();
   });
+  if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (location.protocol !== "file:") {
+    fetch("../skill/themes.json").then((r) => r.json()).then((j) => {
+      themesData = j.themes || []; buildPresetChips(); if (activeTab === "themes") renderThemes();
+    }).catch(() => {});
+  }
 
   // ------------------------------------------------ go
-  window.__ditherlab = { render, renderImage, renderBanner, doDecode, state: S, applyPreset, artOpts, cliCommand, core, codec };
+  window.__ditherlab = { render, renderImage, renderBanner, doDecode, renderCompare, render3d, renderThemes, state: S, applyPreset, artOpts, cliCommand, core, codec, setImage };
   decodeState();
   syncAll();
   $("art").style.fontSize = $("zoom").value + "px";

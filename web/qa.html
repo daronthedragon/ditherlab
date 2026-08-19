@@ -6,7 +6,7 @@
 <pre id="report">running…</pre>
 <script>
 const f = document.getElementById("f");
-f.onload = () => {
+function runQA() { try {
   const w = f.contentWindow, d = w.document, $ = (id) => d.getElementById(id), L = w.__ditherlab;
   const errors = [];
   w.addEventListener("error", (e) => errors.push(e.message));
@@ -42,8 +42,45 @@ f.onload = () => {
     set("palette", "auto"); set("mode", "ansi"); out.autoPaletteSwatches = $("swatches").children.length; out.cliWithAuto = L.cliCommand();
     set("palette", ""); set("mode", "braille");
     out.stateKeys = Object.keys(L.state).length;
+    // v0.3: compare gallery, 3d, themes, color cells, frame, custom palette, shape mode, crop helpers
+    d.querySelector('#tabs button[data-tab="compare"]').click(); L.renderCompare();
+    out.compareCards = d.querySelectorAll("#gallery .card").length;
+    $("cmpModes").click(); out.compareModeCards = d.querySelectorAll("#gallery .card").length;
+    $("cmpPalettes").click(); out.comparePaletteCards = d.querySelectorAll("#gallery .card").length;
+    d.querySelector('#tabs button[data-tab="3d"]').click(); L.render3d();
+    out.art3dRows = $("art3d").textContent.split(String.fromCharCode(10)).length; out.info3d = $("info3d").textContent.slice(0, 40);
+    $("shape3d").value = "box"; $("shape3d").dispatchEvent(new w.Event("input")); out.box3dOk = $("art3d").textContent.length > 100;
+    $("use3d").click(); out.use3dName = $("filename").textContent;
+    d.querySelector('#tabs button[data-tab="themes"]').click(); L.renderThemes();
+    out.themeCards = d.querySelectorAll("#themeList .card").length;
+    const applyBtn = d.querySelector("#themeList .card button"); applyBtn.click();
+    out.afterThemeApplyTab = d.querySelector("#tabs button.active").dataset.tab;
+    out.afterThemeApplyMode = L.state.mode;
+    L.render();
+    set("mode", "shape"); out.shapeOk = art().length > 100;
+    set("mode", "braille"); set("color", true); out.colorBrailleSpans = d.querySelectorAll("#art span").length; set("color", false);
+    set("frame", "round"); out.framed = art().startsWith("╭"); set("frame", "");
+    set("palette", "custom"); set("customPalette", "#000,#f00,#fff"); set("mode", "ansi"); out.customPaletteSwatches = $("swatches").children.length;
+    set("palette", ""); set("mode", "braille");
+    $("rotBtn").click(); out.afterRotate = $("filename").textContent; $("rotBtn").click(); $("rotBtn").click(); $("rotBtn").click();
+    $("flipBtn").click(); $("flipBtn").click();
+    d.querySelector('#tabs button[data-tab="banner"]').click();
+    $("bannerFont").value = "Impact, 'Arial Black', sans-serif"; $("bannerFont").dispatchEvent(new w.Event("input"));
+    out.fontBannerRows = $("banner").textContent.split(String.fromCharCode(10)).length; out.fontBannerInfo = $("bannerInfo").textContent.slice(0, 30);
+    $("bannerFont").value = "bitmap"; $("bannerFont").dispatchEvent(new w.Event("input"));
+    d.querySelector('#tabs button[data-tab="art"]').click(); L.render();
+    out.presetChips = d.querySelectorAll("#presets button").length;
+    out.gifEncoder = typeof w.GifEncoder === "object" || typeof L.core === "object";
   } catch (e) { errors.push("harness: " + e.message + " @ " + (e.stack || "").split("\n")[1]); }
   out.errors = errors;
   document.getElementById("report").textContent = JSON.stringify(out, null, 1);
-};
+  } catch (e) { document.getElementById("report").textContent = JSON.stringify({ fatal: e.message, stack: String(e.stack).split(String.fromCharCode(10)).slice(0,3) }); }
+}
+// Poll until the app has booted (iframe load timing is not reliable under virtual time).
+(function waitApp(n) {
+  const w = f.contentWindow;
+  if (w && w.__ditherlab && w.document.getElementById("art").textContent.length > 100) return runQA();
+  if (n > 400) { document.getElementById("report").textContent = JSON.stringify({ fatal: "app did not boot" }); return; }
+  setTimeout(() => waitApp(n + 1), 50);
+})(0);
 </script>

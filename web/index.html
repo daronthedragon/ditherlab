@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d11">
 <title>ditherlab</title>
 <link rel="stylesheet" href="style.css">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23111'/><rect x='2' y='2' width='3' height='3' fill='%23eee'/><rect x='8' y='2' width='3' height='3' fill='%23eee'/><rect x='5' y='5' width='3' height='3' fill='%23eee'/><rect x='11' y='5' width='3' height='3' fill='%23eee'/><rect x='2' y='8' width='3' height='3' fill='%23eee'/><rect x='8' y='8' width='3' height='3' fill='%23eee'/><rect x='5' y='11' width='3' height='3' fill='%23eee'/><rect x='11' y='11' width='3' height='3' fill='%23eee'/></svg>">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
 </head>
 <body>
 
@@ -17,9 +19,12 @@
   </div>
   <nav id="tabs" role="tablist" aria-label="workspace">
     <button role="tab" data-tab="art" class="active" aria-selected="true">Text art</button>
+    <button role="tab" data-tab="compare">Compare</button>
     <button role="tab" data-tab="image">Dithered image</button>
+    <button role="tab" data-tab="3d">3D</button>
     <button role="tab" data-tab="decode">Decode</button>
     <button role="tab" data-tab="banner">Banner</button>
+    <button role="tab" data-tab="themes">Themes</button>
   </nav>
   <div class="right">
     <button id="themeBtn" class="icon" title="toggle light / dark (T)">◐</button>
@@ -31,17 +36,26 @@
   <section class="panel">
     <h2>Source</h2>
     <label class="drop" id="drop" tabindex="0">
-      <input type="file" id="file" accept="image/*">
-      <span class="big">Drop an image</span>
-      <span class="small">click · paste (Ctrl+V) · drag</span>
+      <input type="file" id="file" accept="image/*,video/*,.txt,.ans">
+      <span class="big">Drop an image or video</span>
+      <span class="small">click · paste (Ctrl+V) · drag · .txt/.ans to decode</span>
       <em id="filename">demo scene</em>
     </label>
     <div class="row">
-      <button id="useDemo" class="ghost">demo scene</button>
-      <button id="camBtn" class="ghost" title="live webcam dithering">webcam</button>
-      <button id="camShot" class="ghost" hidden>freeze</button>
+      <button id="useDemo" class="ghost" title="built-in test scene (D)">demo</button>
+      <button id="camBtn" class="ghost" title="live webcam">webcam</button>
+      <button id="rotBtn" class="ghost" title="rotate 90°">↻</button>
+      <button id="flipBtn" class="ghost" title="mirror">⇋</button>
+      <button id="cropBtn" class="ghost" title="drag a rectangle in the source view, then crop" disabled>crop</button>
+    </div>
+    <div id="motion" class="row" hidden>
+      <button id="playBtn">▶ pause</button>
+      <label class="inline">fps <input type="number" id="fps" min="1" max="30" value="10"></label>
+      <label class="inline">rec s <input type="number" id="recSecs" min="1" max="20" value="4"></label>
+      <button id="recBtn" title="record the art as an animated GIF">● record gif</button>
     </div>
     <video id="cam" hidden playsinline muted></video>
+    <video id="vid" hidden playsinline muted loop></video>
   </section>
 
   <section class="panel">
@@ -74,12 +88,24 @@
       <label class="range" id="autoNRow">auto colors <output id="autoNOut">8</output>
         <input type="range" id="autoN" min="2" max="32" value="8">
       </label>
+      <input type="text" id="customPalette" placeholder="custom: #1a1a2e,#e94560,#f5f5f5" spellcheck="false" autocomplete="off">
       <div id="swatches" class="swatches" aria-hidden="true"></div>
     </div>
     <div class="checks">
       <label><input type="checkbox" id="edges"> edge overlay</label>
+      <label><input type="checkbox" id="color"> color cells</label>
       <label><input type="checkbox" id="space"> spaces in braille</label>
     </div>
+    <label>frame
+      <select id="frame">
+        <option value="">none</option>
+        <option value="single">single ┌─┐</option>
+        <option value="double">double ╔═╗</option>
+        <option value="round">round ╭─╮</option>
+        <option value="heavy">heavy ┏━┓</option>
+        <option value="ascii">ascii +-+</option>
+      </select>
+    </label>
   </details>
 
   <details class="panel" open>
@@ -118,7 +144,7 @@
   </details>
 
   <p class="foot">
-    <a href="https://github.com/daronthedragon/ditherlab#commands" target="_blank" rel="noopener">CLI + agent skill docs</a> ·
+    <a href="https://github.com/daronthedragon/ditherlab#commands" target="_blank" rel="noopener">CLI · MCP · agent skill docs</a> ·
     <button id="shareBtn" class="link">copy share link</button>
   </p>
 </aside>
@@ -132,7 +158,7 @@
         <button id="viewSplit">split</button>
       </div>
       <label class="inline">zoom <input type="range" id="zoom" min="3" max="28" value="10"> <output id="zoomOut">10</output>px</label>
-      <button id="fitBtn" class="ghost" title="fit width">fit</button>
+      <button id="fitBtn" class="ghost" title="fit width (F)">fit</button>
       <span class="spacer"></span>
       <button id="copyArt" title="copy as plain text (C)">copy</button>
       <button id="copyCli" title="copy the equivalent CLI command">copy CLI</button>
@@ -150,8 +176,23 @@
     <div class="stage" id="stage">
       <pre id="art" tabindex="0" aria-live="polite"></pre>
       <canvas id="srcCanvas" hidden></canvas>
+      <div id="cropBox" hidden></div>
     </div>
     <div class="status" id="artInfo"></div>
+  </section>
+
+  <section id="tab-compare" class="tab" role="tabpanel">
+    <div class="toolbar">
+      <div class="seg">
+        <button id="cmpAlgs" class="active">algorithms</button>
+        <button id="cmpModes">modes</button>
+        <button id="cmpPalettes">palettes</button>
+      </div>
+      <span class="hint">same source, every option — click one to use it</span>
+      <span class="spacer"></span>
+      <button id="cmpRefresh" class="ghost">refresh</button>
+    </div>
+    <div class="stage gallery" id="gallery"></div>
   </section>
 
   <section id="tab-image" class="tab" role="tabpanel">
@@ -163,6 +204,21 @@
     </div>
     <div class="stage checker"><canvas id="ditherCanvas"></canvas></div>
     <div class="status" id="imgInfo"></div>
+  </section>
+
+  <section id="tab-3d" class="tab" role="tabpanel">
+    <div class="toolbar">
+      <label class="inline">shape <select id="shape3d"></select></label>
+      <label class="inline">rx <input type="range" id="rx" min="0" max="628" value="90"></label>
+      <label class="inline">ry <input type="range" id="ry" min="0" max="628" value="60"></label>
+      <label class="inline">zoom <input type="range" id="zoom3d" min="50" max="200" value="100"></label>
+      <label class="inline"><input type="checkbox" id="spin3d"> spin</label>
+      <span class="spacer"></span>
+      <button id="use3d" title="send the render to the Text art tab as the source">→ use as source</button>
+      <button id="copy3d">copy</button>
+    </div>
+    <div class="stage"><pre id="art3d"></pre></div>
+    <div class="status" id="info3d">ray-marched SDF · shaded with the light from the upper left · uses the current mode, width and dither settings</div>
   </section>
 
   <section id="tab-decode" class="tab" role="tabpanel">
@@ -195,16 +251,31 @@
   <section id="tab-banner" class="tab" role="tabpanel">
     <div class="toolbar">
       <input type="text" id="bannerText" value="DITHER" spellcheck="false" autocomplete="off" placeholder="TEXT">
-      <label class="inline">style
-        <select id="bannerStyle"></select>
-      </label>
+      <label class="inline">font <select id="bannerFont">
+        <option value="bitmap">5×7 bitmap</option>
+        <option value="Impact, 'Arial Black', sans-serif">Impact</option>
+        <option value="Georgia, 'Times New Roman', serif">Georgia</option>
+        <option value="'Courier New', monospace">Courier</option>
+        <option value="'Comic Sans MS', cursive">Comic</option>
+        <option value="'Segoe Script', 'Brush Script MT', cursive">Script</option>
+      </select></label>
+      <label class="inline" id="bannerStyleRow">style <select id="bannerStyle"></select></label>
       <label class="inline">scale <input type="number" id="bannerScale" min="1" max="4" value="1"></label>
-      <label class="inline">ink <input type="text" id="bannerChar" value="█" maxlength="2"></label>
+      <label class="inline" id="bannerCharRow">ink <input type="text" id="bannerChar" value="█" maxlength="2"></label>
       <span class="spacer"></span>
       <button id="copyBanner">copy</button>
     </div>
     <div class="stage"><pre id="banner"></pre></div>
-    <div class="status">5×7 bitmap font · A–Z 0–9 punctuation · <code>ditherlab text "…"</code></div>
+    <div class="status" id="bannerInfo">5×7 bitmap font · A–Z 0–9 punctuation · <code>ditherlab text "…"</code> — or pick a browser font: the text is rendered and sent through the current mode</div>
+  </section>
+
+  <section id="tab-themes" class="tab" role="tabpanel">
+    <div class="toolbar">
+      <span class="hint">Themes bundle tool settings with hand-drawing guidance. Agents apply them with <code>--theme</code> and teach themselves new ones with <code>ditherlab theme save</code>.</span>
+      <span class="spacer"></span>
+      <button id="saveThemeBtn" title="download the current settings as a theme JSON you can add to skill/themes.json or ~/.ditherlab/themes.json">save current as theme…</button>
+    </div>
+    <div class="stage gallery" id="themeList"></div>
   </section>
 </main>
 
@@ -213,6 +284,7 @@
 <script src="../src/core.js"></script>
 <script src="../src/font5x7.js"></script>
 <script src="../src/artcodec.js"></script>
+<script src="../src/gif.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

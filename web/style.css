@@ -213,3 +213,28 @@ canvas { image-rendering: pixelated; max-width: 100%; }
   #tabs { order: 3; width: 100%; margin: 0; }
   #side { border-right: none; border-bottom: 1px solid var(--line); max-height: 50vh; }
 }
+
+/* ------------------------------------------------ v0.3 additions */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; padding: 10px; align-content: start; background: var(--bg2); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; }
+.card:hover { border-color: var(--accent2); }
+.card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.card pre { margin: 0; padding: 8px; font-family: var(--mono); font-size: 4px; line-height: 1; white-space: pre; color: var(--stage-fg); background: var(--stage); overflow: hidden; flex: 1; }
+.card pre.blocky { line-height: .95; }
+.card .cap { padding: 6px 10px; font-size: 12px; color: var(--text); display: flex; justify-content: space-between; gap: 8px; }
+.card .cap small { color: var(--dim2); }
+.theme-card { cursor: default; }
+.theme-card .body { padding: 10px 12px; font-size: 12px; color: var(--dim); display: flex; flex-direction: column; gap: 6px; }
+.theme-card h3 { margin: 0; font-size: 13px; color: var(--text); font-family: var(--mono); display: flex; justify-content: space-between; align-items: center; }
+.theme-card h3 button { padding: 3px 9px; font-size: 11px; }
+.theme-card code { font-size: 11px; color: var(--accent); word-break: break-all; }
+.theme-card ul { margin: 0; padding-left: 16px; }
+.theme-card li { margin: 1px 0; }
+#cropBox { position: absolute; border: 1.5px dashed var(--accent); background: rgba(126,224,180,.12); pointer-events: none; }
+.stage.cropping { cursor: crosshair; }
+#art3d { margin: 0; padding: 16px; font-family: var(--mono); font-size: 12px; line-height: 1; white-space: pre; color: var(--stage-fg); }
+#motion { align-items: center; }
+#motion .inline { flex-direction: row; align-items: center; gap: 4px; }
+#motion input[type="number"] { width: 54px; padding: 3px 6px; }
+#recBtn.rec { color: #ff6b6b; border-color: #ff6b6b; }
+.badge { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 10px; background: var(--panel2); border: 1px solid var(--line2); color: var(--warn); margin-left: 6px; }

@@ -146,7 +146,7 @@ const ArtCodec = (() => {
       }
       lines.push(line);
     }
-    return lines.join("\n");
+    return (opts.color ? colorize(lines, img, opts) : lines).join("\n");
   }
 
   // Mono half-blocks: two dithered rows per character row using " ▀▄█".
@@ -166,7 +166,7 @@ const ArtCodec = (() => {
       }
       lines.push(line);
     }
-    return lines.join("\n");
+    return (opts.color ? colorize(lines, img, opts) : lines).join("\n");
   }
 
   // Quadrant blocks: 2×2 subpixels per char. Mask bits TL=1 TR=2 BL=4 BR=8.
@@ -185,7 +185,7 @@ const ArtCodec = (() => {
       }
       lines.push(line);
     }
-    return lines.join("\n");
+    return (opts.color ? colorize(lines, img, opts) : lines).join("\n");
   }
 
   // Sextants (Unicode 13 Symbols for Legacy Computing): 2×3 subpixels per
@@ -225,7 +225,7 @@ const ArtCodec = (() => {
       }
       lines.push(line);
     }
-    return lines.join("\n");
+    return (opts.color ? colorize(lines, img, opts) : lines).join("\n");
   }
 
   function rgbAt(rgb, x, y) {
@@ -299,6 +299,125 @@ const ArtCodec = (() => {
       lines.push(line);
     }
     return lines.join("\n");
+  }
+
+  // ---------------------------------------------------------------- shape matching
+
+  // Glyph bitmaps as 6×8 cells (5×7 glyph + 1px gap), from the bundled font.
+  let GLYPHS = null;
+  function glyphTable() {
+    if (GLYPHS) return GLYPHS;
+    GLYPHS = [];
+    for (const ch of Object.keys(FONT)) {
+      const on = [];
+      for (let col = 0; col < 5; col++)
+        for (let bit = 0; bit < 7; bit++)
+          if (FONT[ch][col] & (1 << bit)) on.push(bit * 6 + col);
+      GLYPHS.push({ ch, on, ink: on.length });
+    }
+    return GLYPHS;
+  }
+
+  // Structure-aware ASCII: each 6×8 cell picks the glyph whose bitmap best
+  // matches the local pixels (least squares), so edges and curves become the
+  // strokes that actually look like them — not just a density ramp.
+  function renderShape(img, opts) {
+    opts = opts || {};
+    const { sw, sh } = gridFor(img, opts.width || 80, 6, 8, opts.aspect, opts.exact);
+    const g = prepGray(img, opts, sw, sh);
+    // Shape matching on a flat mid-gray yields nothing; mix in a dithered
+    // target so tone survives where there is no structure to follow.
+    const mix = opts.strength == null ? 0.5 : Math.max(0, Math.min(1, opts.strength));
+    if (mix > 0) {
+      const d = core.ditherGray(g, ditherOpts(Object.assign({}, opts, { alg: opts.alg === "none" ? "floyd-steinberg" : opts.alg || "floyd-steinberg" }), 2));
+      for (let i = 0; i < g.data.length; i++) g.data[i] = g.data[i] * (1 - mix) + d.data[i] * mix;
+    }
+    let glyphs = glyphTable();
+    if (!opts.charset) glyphs = glyphs.filter((gl) => !/[A-Z]/.test(gl.ch)); // letters read as text, not texture
+    if (opts.charset) { // restrict candidates to a ramp's characters (+ space)
+      const allow = new Set([...resolveCharset(opts.charset)].map((c) => (FONT[c] ? c : c.toUpperCase())));
+      allow.add(" ");
+      const sub = glyphs.filter((gl) => allow.has(gl.ch));
+      if (sub.length >= 2) glyphs = sub;
+    }
+    const cols = sw / 6, rows = sh / 8;
+    const lines = [];
+    const cell = new Float32Array(48);
+    for (let cy = 0; cy < rows; cy++) {
+      let line = "";
+      for (let cx = 0; cx < cols; cx++) {
+        let sumSq = 0;
+        for (let y = 0; y < 8; y++)
+          for (let x = 0; x < 6; x++) {
+            const v = g.data[(cy * 8 + y) * sw + cx * 6 + x];
+            cell[y * 6 + x] = v; sumSq += v * v;
+          }
+        // SSE = Σv² − 2Σ(v·b) + Σb  → minimize (Σb − 2·Σ over glyph pixels)
+        let best = " ", bestScore = sumSq;
+        for (const gl of glyphs) {
+          let dot = 0;
+          for (let i = 0; i < gl.on.length; i++) dot += cell[gl.on[i]];
+          const score = sumSq - 2 * dot + gl.ink;
+          if (score < bestScore) { bestScore = score; best = gl.ch; }
+        }
+        line += best;
+      }
+      lines.push(line);
+    }
+    return lines.join("\n");
+  }
+
+  // Wrap mono art lines in truecolor foreground escapes, one color per cell,
+  // taken from the image resampled to the character grid.
+  function colorize(lines, img, opts) {
+    const cols = Math.max.apply(null, lines.map((l) => [...l].length)), rows = lines.length;
+    const rgb = prepRGB(img, opts, cols, rows);
+    const boost = opts.colorBoost == null ? 1.15 : opts.colorBoost;
+    return lines.map((line, y) => {
+      let out = "", cur = "";
+      const chars = [...line];
+      for (let x = 0; x < chars.length; x++) {
+        if (chars[x] === " " || chars[x] === "\u2800") { out += chars[x]; continue; }
+        let c = rgbAt(rgb, x, y);
+        // lift very dark cells so the glyph stays visible on black
+        const m = Math.max(c[0], c[1], c[2]);
+        const k = m > 0 ? Math.min(255 / m, boost) * (m < 60 ? 60 / Math.max(1, m) : 1) : 1;
+        c = c.map((v) => Math.min(255, Math.round(v * k)));
+        const fg = "38;2;" + c[0] + ";" + c[1] + ";" + c[2];
+        if (fg !== cur) { out += "\x1b[" + fg + "m"; cur = fg; }
+        out += chars[x];
+      }
+      return out + (cur ? "\x1b[0m" : "");
+    });
+  }
+
+  // Box-drawing frame around (possibly ANSI) art, optional title.
+  const FRAMES = {
+    single: "┌─┐││└─┘", double: "╔═╗║║╚═╝", round: "╭─╮││╰─╯", heavy: "┏━┓┃┃┗━┛", ascii: "+-+||+-+",
+  };
+  function frame(text, opts) {
+    opts = opts || {};
+    const st = FRAMES[opts.style || "single"];
+    if (!st) throw new Error("frame style must be one of: " + Object.keys(FRAMES).join(", "));
+    const [tl, hz, tr, vl, vr, bl, , br] = [...st];
+    const pad = opts.pad == null ? 1 : opts.pad;
+    const lines = String(text).replace(/\r/g, "").split("\n");
+    while (lines.length && stripAnsi(lines[lines.length - 1]).trim() === "") lines.pop();
+    const width = Math.max.apply(null, lines.map((l) => [...stripAnsi(l)].length).concat([1]));
+    const inner = width + pad * 2;
+    let top = hz.repeat(inner);
+    if (opts.title) {
+      const t = " " + opts.title + " ";
+      const left = Math.max(0, Math.floor((inner - [...t].length) / 2));
+      top = hz.repeat(left) + t + hz.repeat(Math.max(0, inner - left - [...t].length));
+    }
+    const out = [tl + top + tr];
+    for (const l of lines) {
+      const vis = [...stripAnsi(l)].length;
+      out.push(vl + " ".repeat(pad) + l + " ".repeat(width - vis + pad) + vr);
+    }
+    out.push(bl + hz.repeat(inner) + br);
+    return out.join("\n");
   }
 
   // ---------------------------------------------------------------- banner
@@ -470,6 +589,96 @@ const ArtCodec = (() => {
       out += "</text>\n";
     });
     return out + "</svg>\n";
+  }
+
+  // ---------------------------------------------------------------- rasterize
+
+  // Text art → RGBA pixels, 6×12 px per cell (×scale). Every character family
+  // this tool emits renders faithfully: braille dots, block elements, shades,
+  // bars, and the 5×7 font for printable ASCII. Unknown glyphs use density.
+  function rasterize(text, opts) {
+    opts = opts || {};
+    const scale = Math.max(1, opts.scale | 0 || 1), CW = 6, CH = 12;
+    const lines = String(text).replace(/\r/g, "").split("\n");
+    while (lines.length && stripAnsi(lines[lines.length - 1]).trim() === "") lines.pop();
+    const cols = Math.max.apply(null, lines.map((l) => [...stripAnsi(l)].length).concat([1]));
+    const rows = Math.max(1, lines.length);
+    const W = cols * CW * scale, H = rows * CH * scale;
+    const out = new Uint8ClampedArray(W * H * 4);
+    const BG = opts.paper ? [244, 241, 234] : opts.bg || [0, 0, 0];
+    const FG = opts.paper ? [26, 26, 26] : opts.fg || [232, 232, 232];
+    for (let i = 0; i < W * H; i++) { out[i * 4] = BG[0]; out[i * 4 + 1] = BG[1]; out[i * 4 + 2] = BG[2]; out[i * 4 + 3] = 255; }
+    const mask = new Uint8Array(CW * CH);
+    const cellMask = (ch) => {
+      mask.fill(0);
+      const cp = ch.codePointAt(0);
+      const fillRect = (x0, y0, x1, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) mask[y * CW + x] = 1; };
+      if (cp >= 0x2800 && cp <= 0x28ff) {
+        const bits = cp - 0x2800;
+        for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 2; dx++)
+          if (bits & BRAILLE_BITS[dy][dx]) fillRect(dx * 3, dy * 3, dx * 3 + 2, dy * 3 + 2);
+        return;
+      }
+      const q = QUADRANTS.indexOf(ch);
+      if (q > 0) {
+        if (q & 1) fillRect(0, 0, 3, 6); if (q & 2) fillRect(3, 0, 6, 6);
+        if (q & 4) fillRect(0, 6, 3, 12); if (q & 8) fillRect(3, 6, 6, 12);
+        return;
+      }
+      const sx = sextantBits(cp);
+      if (sx > 0 && cp >= 0x1fb00) {
+        let bit = 1;
+        for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 2; dx++, bit <<= 1)
+          if (sx & bit) fillRect(dx * 3, dy * 4, dx * 3 + 3, dy * 4 + 4);
+        return;
+      }
+      if (ch === "░" || ch === "▒" || ch === "▓") {
+        const dens = ch === "░" ? 1 : ch === "▒" ? 2 : 3;
+        for (let y = 0; y < CH; y++) for (let x = 0; x < CW; x++) {
+          const k = ((x >> 1) + (y >> 1)) & 3;
+          if ((dens === 1 && k === 0) || (dens === 2 && (k & 1) === 0) || (dens === 3 && k !== 3)) mask[y * CW + x] = 1;
+        }
+        return;
+      }
+      const bar = "▁▂▃▄▅▆▇█".indexOf(ch);
+      if (bar >= 0 && ch !== "▄" && ch !== "█") { fillRect(0, CH - Math.round(((bar + 1) * CH) / 8), CW, CH); return; }
+      let glyphCh = ch;
+      if (!FONT[glyphCh]) glyphCh = ch.toUpperCase();
+      if (FONT[glyphCh]) {
+        const gl = FONT[glyphCh];
+        for (let y = 0; y < CH; y++) {
+          const bit = Math.min(6, Math.floor((y * 7) / 10)); // glyph spans the top 10 rows
+          if (y >= 10) break;
+          for (let x = 0; x < CW; x++) {
+            const col = Math.min(4, Math.floor((x * 5) / 6));
+            if (x < 5 && gl[col] & (1 << bit)) mask[y * CW + x] = 1;
+          }
+        }
+        return;
+      }
+      if (ch !== " " && (ch in DENSITY ? DENSITY[ch] : 0.5) >= 0.5) fillRect(1, 1, 5, 11);
+    };
+    lines.forEach((line, row) => {
+      let col = 0;
+      for (const run of parseAnsiLine(line)) {
+        const fg = run.fg || FG, bg = run.bg || null;
+        for (const ch of run.text) {
+          cellMask(ch);
+          for (let y = 0; y < CH * scale; y++) {
+            const my = (y / scale) | 0;
+            for (let x = 0; x < CW * scale; x++) {
+              const on = mask[my * CW + ((x / scale) | 0)];
+              const c = on ? fg : bg;
+              if (!c) continue;
+              const o = ((row * CH * scale + y) * W + col * CW * scale + x) * 4;
+              out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2];
+            }
+          }
+          col++;
+        }
+      }
+    });
+    return { data: out, width: W, height: H };
   }
 
   // ---------------------------------------------------------------- decoders
@@ -654,9 +863,10 @@ const ArtCodec = (() => {
   }
 
   // Mode dispatcher shared by CLI and web UI.
-  const MODES = ["ascii", "braille", "blocks", "half", "quadrant", "sextant", "ansi", "color", "edge"];
+  const MODES = ["ascii", "shape", "braille", "blocks", "half", "quadrant", "sextant", "ansi", "color", "edge"];
   const MODE_INFO = {
     ascii: "character ramp, 1 cell per char",
+    shape: "glyph shape matching — strokes follow the image's edges",
     braille: "2×4 dots per char — highest mono detail",
     blocks: "░▒▓█ shade ramp",
     half: "▀▄█ mono half-blocks, 1×2 per char",
@@ -670,6 +880,7 @@ const ArtCodec = (() => {
     opts = opts || {};
     const mode = opts.mode || "ascii";
     if (mode === "ascii") return renderAscii(img, opts);
+    if (mode === "shape") return renderShape(img, opts);
     if (mode === "blocks") return renderAscii(img, Object.assign({}, opts, { charset: opts.charset && opts.charset !== "classic" ? opts.charset : "blocks" }));
     if (mode === "braille") return renderBraille(img, opts);
     if (mode === "half") return renderHalfMono(img, opts);
@@ -684,8 +895,8 @@ const ArtCodec = (() => {
   return {
     CHARSETS, MODES, MODE_INFO, BANNER_STYLES, QUADRANTS,
     resolveCharset, gridFor, imageFromGray, edgeStrokes,
-    renderAscii, renderBraille, renderHalfMono, renderQuadrant, renderSextant,
-    renderAnsi, renderColorAscii, renderEdge,
+    renderAscii, renderShape, renderBraille, renderHalfMono, renderQuadrant, renderSextant,
+    renderAnsi, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, glyphTable,
     textBitmap, renderBanner, render,
     stripAnsi, parseAnsiLine, toHtml, toSvg, xterm256,
     detectKind, decodeBraille, decodeQuadrant, decodeSextant, decodeRamp, decodeAnsi, decode,

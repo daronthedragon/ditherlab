@@ -434,11 +434,25 @@ const DitherCore = (() => {
       const mid = b.length >> 1;
       boxes.splice(bi, 1, b.slice(0, mid), b.slice(mid));
     }
-    return boxes.map((b) => {
+    let centers = boxes.map((b) => {
       let r = 0, g = 0, bl = 0;
       for (const q of b) { r += q[0]; g += q[1]; bl += q[2]; }
-      return [Math.round(r / b.length), Math.round(g / b.length), Math.round(bl / b.length)];
+      return [r / b.length, g / b.length, bl / b.length];
     });
+    // A few k-means sweeps tighten the median-cut seeds noticeably.
+    for (let it = 0; it < 6; it++) {
+      const sum = centers.map(() => [0, 0, 0, 0]);
+      for (const q of px) {
+        let bi = 0, bd = Infinity;
+        for (let i = 0; i < centers.length; i++) {
+          const c = centers[i], d = (q[0] - c[0]) ** 2 + (q[1] - c[1]) ** 2 + (q[2] - c[2]) ** 2;
+          if (d < bd) { bd = d; bi = i; }
+        }
+        const acc = sum[bi]; acc[0] += q[0]; acc[1] += q[1]; acc[2] += q[2]; acc[3]++;
+      }
+      centers = centers.map((c, i) => (sum[i][3] ? [sum[i][0] / sum[i][3], sum[i][1] / sum[i][3], sum[i][2] / sum[i][3]] : c));
+    }
+    return centers.map((c) => c.map(Math.round));
   }
 
   // Palette spec → [[r,g,b],...]. Names, "auto:N" (needs img), or hex lists.
@@ -559,8 +573,10 @@ const DitherCore = (() => {
 
   // Procedural demo scene (lit sphere on a gradient, checker corner) so the
   // CLI, tests, UI, and the skill can run with no input image at all.
-  function demoImage(w, h) {
-    w = w || 256; h = h || 256;
+  function demoImage(w, h, t) {
+    w = w || 256; h = h || 256; t = t || 0;
+    const th = Math.atan2(-0.6, -0.55) + t * Math.PI * 2, lr = Math.hypot(0.55, 0.6);
+    const LX = Math.cos(th) * lr, LY = Math.sin(th) * lr, LZ = 0.58;
     const data = new Uint8ClampedArray(w * h * 4);
     const cx = w * 0.42, cy = h * 0.44, R = Math.min(w, h) * 0.30;
     for (let y = 0; y < h; y++) {
@@ -575,8 +591,7 @@ const DitherCore = (() => {
         const dx = x - cx, dy = y - cy, d = Math.sqrt(dx * dx + dy * dy);
         if (d < R) {
           const z = Math.sqrt(R * R - dx * dx - dy * dy);
-          const lx = -0.55, ly = -0.6, lz = 0.58;
-          let lit = (dx / R) * lx + (dy / R) * ly + (z / R) * lz;
+          let lit = (dx / R) * LX + (dy / R) * LY + (z / R) * LZ;
           lit = Math.max(0.04, lit);
           r = 255 * lit; g = 120 * lit + 40; b = 90 * lit + 20;
         }
@@ -587,8 +602,97 @@ const DitherCore = (() => {
     return { data, width: w, height: h };
   }
 
+  // ---------------------------------------------------------------- 3d
+
+  // Signed-distance scenes ray-marched to a shaded RGBA image. Enough for
+  // spinning donuts, spheres, cubes — the classic terminal 3D pieces.
+  const SHAPES = ["sphere", "torus", "box", "cylinder", "capsule", "octahedron", "scene"];
+  function render3d(opts) {
+    opts = opts || {};
+    const w = opts.width || 160, h = opts.height || 160;
+    const shape = opts.shape || "torus";
+    const rx = opts.rx || 0, ry = opts.ry || 0, rz = opts.rz || 0;
+    const zoom = opts.zoom || 1;
+    const light = opts.light || [-0.5, 0.7, -0.6];
+    const color = opts.color ? resolvePalette([opts.color])[0] : [255, 255, 255];
+    const bg = opts.bg ? resolvePalette([opts.bg])[0] : [0, 0, 0];
+    const shininess = opts.shininess == null ? 24 : opts.shininess;
+    const ll = Math.hypot(light[0], light[1], light[2]) || 1;
+    const L = [light[0] / ll, light[1] / ll, light[2] / ll];
+    const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
+    // rotate a world point into object space (inverse rotation, reversed order)
+    const rot = (p) => {
+      let x = p[0], y = p[1], z = p[2], t;
+      t = cz * x + sz * y; y = -sz * x + cz * y; x = t;           // -rz
+      t = cy * x - sy * z; z = sy * x + cy * z; x = t;            // -ry
+      t = cx * y + sx * z; z = -sx * y + cx * z; y = t;           // -rx
+      return [x, y, z];
+    };
+    const sdf = (p) => {
+      const q = rot(p);
+      const x = q[0], y = q[1], z = q[2];
+      switch (shape) {
+        case "sphere": return Math.hypot(x, y, z) - 1;
+        case "torus": return Math.hypot(Math.hypot(x, z) - 0.95, y) - 0.42;
+        case "box": {
+          const dx = Math.abs(x) - 0.8, dy = Math.abs(y) - 0.8, dz = Math.abs(z) - 0.8;
+          return Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0)) + Math.min(Math.max(dx, dy, dz), 0) - 0.05;
+        }
+        case "cylinder": {
+          const dr = Math.hypot(x, z) - 0.8, dy = Math.abs(y) - 0.9;
+          return Math.min(Math.max(dr, dy), 0) + Math.hypot(Math.max(dr, 0), Math.max(dy, 0)) - 0.04;
+        }
+        case "capsule": {
+          const yy = Math.max(-0.7, Math.min(0.7, y));
+          return Math.hypot(x, y - yy, z) - 0.55;
+        }
+        case "octahedron": return (Math.abs(x) + Math.abs(y) + Math.abs(z) - 1.2) * 0.57735;
+        case "scene": {
+          const tor = Math.hypot(Math.hypot(x, z) - 0.95, y) - 0.32;
+          const sph = Math.hypot(x, y, z) - 0.5;
+          return Math.min(tor, sph);
+        }
+        default: throw new Error("unknown shape: " + shape + " (have: " + SHAPES.join(", ") + ")");
+      }
+    };
+    const out = new Uint8ClampedArray(w * h * 4);
+    const aspect = w / h, camZ = -3.2 / zoom, EPS = 0.0015;
+    for (let py = 0; py < h; py++) {
+      for (let px = 0; px < w; px++) {
+        const u = ((px + 0.5) / w - 0.5) * 2 * aspect, v = (0.5 - (py + 0.5) / h) * 2;
+        let dx = u, dy = v, dz = 1.9;
+        const dl = Math.hypot(dx, dy, dz); dx /= dl; dy /= dl; dz /= dl;
+        let t = 0, hit = false, d = 0;
+        for (let i = 0; i < 96; i++) {
+          d = sdf([dx * t, dy * t, camZ + dz * t]);
+          if (d < EPS) { hit = true; break; }
+          t += d; if (t > 8) break;
+        }
+        const o = (py * w + px) * 4;
+        if (!hit) { out[o] = bg[0]; out[o + 1] = bg[1]; out[o + 2] = bg[2]; out[o + 3] = 255; continue; }
+        const p = [dx * t, dy * t, camZ + dz * t], e = 0.002;
+        let nx = sdf([p[0] + e, p[1], p[2]]) - sdf([p[0] - e, p[1], p[2]]);
+        let ny = sdf([p[0], p[1] + e, p[2]]) - sdf([p[0], p[1] - e, p[2]]);
+        let nz = sdf([p[0], p[1], p[2] + e]) - sdf([p[0], p[1], p[2] - e]);
+        const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+        const diff = Math.max(0, nx * L[0] + ny * L[1] + nz * L[2]);
+        let hx = L[0] - dx, hy = L[1] - dy, hz = L[2] - dz; // Blinn half vector
+        const hl = Math.hypot(hx, hy, hz) || 1;
+        const spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hl), shininess);
+        const amb = 0.08, rim = Math.pow(1 - Math.max(0, -(nx * dx + ny * dy + nz * dz)), 3) * 0.15;
+        const lit = Math.min(1, amb + diff * 0.85 + rim);
+        out[o] = Math.min(255, color[0] * lit + 255 * spec * 0.6);
+        out[o + 1] = Math.min(255, color[1] * lit + 255 * spec * 0.6);
+        out[o + 2] = Math.min(255, color[2] * lit + 255 * spec * 0.6);
+        out[o + 3] = 255;
+      }
+    }
+    return { data: out, width: w, height: h };
+  }
+
   return {
     toGray, adjustGray, resampleGray, resampleRGBA,
+    SHAPES, render3d,
     gaussianPlane, blurGray, sharpenGray, blurRGBA,
     ditherGray, ditherRGB, bayerMatrix, clusteredDot, blueNoiseMatrix, hilbertD2XY, mulberry32,
     KERNELS, ALGORITHMS, PALETTES, resolvePalette, parseColor, quantizePalette,

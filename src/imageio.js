@@ -294,3 +294,42 @@ module.exports = {
   decodePNG, encodePNG, decodeBMP, decodePNM, encodePGM, encodePPM,
   decodeBuffer, loadImage, saveImage, hasFfmpeg,
 };
+
+// ---------------------------------------------------------------- video frames
+
+/**
+ * Stream frames from any video/GIF/image-sequence ffmpeg can read.
+ * onFrame(img, index) is called per RGBA frame; returns a Promise that
+ * resolves with the frame count. opts: { fps = 10, width = 320, maxFrames }
+ */
+function ffmpegFrames(path, opts, onFrame) {
+  opts = opts || {};
+  const { spawn } = require("child_process");
+  const fps = opts.fps || 10, width = opts.width || 320, max = opts.maxFrames || Infinity;
+  return new Promise((resolve, reject) => {
+    if (!hasFfmpeg()) return reject(new Error("ffmpeg not found on PATH (needed for video)"));
+    const args = ["-v", "error", "-i", path, "-vf", "fps=" + fps + ",scale=" + width + ":-2", "-f", "image2pipe", "-vcodec", "ppm", "-"];
+    const ff = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
+    let buf = Buffer.alloc(0), count = 0, err = "";
+    ff.stderr.on("data", (d) => { err += d; });
+    ff.stdout.on("data", (chunk) => {
+      buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+      for (;;) {
+        // P6\nW H\n255\n
+        const m = /^P6\s+(\d+)\s+(\d+)\s+(\d+)\s/.exec(buf.toString("latin1", 0, Math.min(64, buf.length)));
+        if (!m) break;
+        const w = +m[1], h = +m[2], headLen = m[0].length, need = headLen + w * h * 3;
+        if (buf.length < need) break;
+        const frame = decodePNM(buf.subarray(0, need));
+        buf = buf.subarray(need);
+        count++;
+        onFrame(frame, count - 1);
+        if (count >= max) { ff.kill(); break; }
+      }
+    });
+    ff.on("close", () => (count || !err ? resolve(count) : reject(new Error("ffmpeg: " + err.trim()))));
+    ff.on("error", reject);
+  });
+}
+
+module.exports.ffmpegFrames = ffmpegFrames;
