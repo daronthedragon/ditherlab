@@ -55,7 +55,9 @@ Run this every time, in order. Stop at the first step that resolves the task.
    restyle it, decode then re-encode with different options.
 5. **Dithered image file** (1-bit/retro/Game Boy look, not text):
    `ditherlab dither in.png -p gb -o out.png` (palettes: bw gray4 gray16 gb
-   cga amber green, or `"#hex,#hex,..."`).
+   cga ega pico8 c64 zx rgb8 amber green sepia blueprint, `auto:N`, or
+   `"#hex,#hex,..."`). `ditherlab undither out.png -o back.png` recovers
+   smooth tones from a dithered image.
 6. **Quick check with no input at all**: `ditherlab demo [mode]` renders a
    built-in test scene.
 
@@ -65,13 +67,18 @@ Run this every time, in order. Stop at the first step that resolves the task.
 | :-- | :-- | :-- |
 | README / markdown code block | `ascii` (or `braille` if Unicode is fine) | ≤ 80 |
 | Terminal banner, MOTD | `braille` (detail) or `ansi` (color) | 80–140 |
-| Chat message | `braille` | 40–70 |
+| Chat message | `braille` or `quadrant` | 40–70 |
 | Plain-text-only context (email, comments) | `ascii --charset classic` | ≤ 72 |
-| Line-art / sketch look | `edge` | 60–100 |
+| Retro / pixel look | `quadrant`, or `ansi -p gb|pico8|c64` | 60–100 |
+| Line-art / sketch look | `edge`, or `ascii --edges` for shaded sketch | 60–100 |
+| Shareable image of text art | any mode with `-o art.svg` or `-o art.html` | — |
 
-Tune, in order: `--contrast 0.2` when the art looks flat, `--invert` when
-tones come out backwards, `--paper` when it will sit on a light background,
-`-a atkinson` for a cleaner sparse look, `-a bayer4` for retro texture.
+Tune, in order: `--contrast 0.2` when the art looks flat, `--sharpen 0.6`
+when detail is mushy, `--invert` when tones come out backwards, `--paper` when
+it will sit on a light background, `-a atkinson` for a cleaner sparse look,
+`-a bayer4` for retro texture, `-a bluenoise` for grain without pattern,
+`--strength 0.5` to calm a busy dither. `-p auto:8` builds a palette from the
+image itself for `ansi`/`color`/`dither`.
 
 ## Rules
 

@@ -184,3 +184,92 @@ test("CLI: demo, text, dither, decode round-trip", () => {
   r = run(["nope"]);
   assert.strictEqual(r.status, 1);
 });
+
+// ---------------------------------------------------------------- v0.2 additions
+
+test("blue-noise matrix is a 64×64 permutation and dithers to the right mean", () => {
+  const m = core.blueNoiseMatrix();
+  assert.strictEqual(m.length, 64);
+  assert.strictEqual(new Set(m.flat()).size, 4096);
+  const d = core.ditherGray(gradientGray(64, 64), { alg: "bluenoise" });
+  const mean = d.data.reduce((a, b) => a + b, 0) / d.data.length;
+  assert.ok(Math.abs(mean - 0.5) < 0.03, "mean " + mean);
+});
+
+test("riemersma, stevenson-arce, halftone8, bayer16 preserve mean brightness", () => {
+  const g = gradientGray(64, 64);
+  for (const alg of ["riemersma", "stevenson-arce", "halftone8", "bayer16"]) {
+    const d = core.ditherGray(g, { alg });
+    const mean = d.data.reduce((a, b) => a + b, 0) / d.data.length;
+    assert.ok(Math.abs(mean - 0.5) < 0.03, alg + " mean " + mean);
+  }
+});
+
+test("hilbert curve visits every cell exactly once", () => {
+  const seen = new Set();
+  for (let d = 0; d < 256; d++) { const [x, y] = core.hilbertD2XY(16, d); seen.add(x + "," + y); }
+  assert.strictEqual(seen.size, 256);
+});
+
+test("dither strength 0 equals plain threshold", () => {
+  const g = gradientGray(32, 32);
+  const a = core.ditherGray(g, { alg: "floyd-steinberg", strength: 0 });
+  const b = core.ditherGray(g, { alg: "none" });
+  assert.deepStrictEqual(Array.from(a.data), Array.from(b.data));
+});
+
+test("auto palette: median cut returns N in-gamut colors and ditherRGB uses them", () => {
+  const img = core.demoImage(80, 80);
+  const pal = core.resolvePalette("auto:6", img);
+  assert.strictEqual(pal.length, 6);
+  for (const c of pal) for (const v of c) assert.ok(v >= 0 && v <= 255);
+  const out = core.ditherRGB(img, { palette: "auto:6", alg: "riemersma" });
+  assert.strictEqual(out.palette.length, 6);
+});
+
+test("quadrant and sextant art round-trip exactly with an exact grid", () => {
+  const img = core.demoImage(160, 160);
+  for (const [mode, dec] of [["quadrant", codec.decodeQuadrant], ["sextant", codec.decodeSextant]]) {
+    const art = codec.render(img, { mode, width: 30 });
+    const again = codec.render(codec.imageFromGray(dec(art)), { mode, width: 30, alg: "none", exact: true });
+    assert.strictEqual(again, art, mode);
+    assert.strictEqual(codec.detectKind(art), mode);
+  }
+});
+
+test("color mode emits truecolor escapes; HTML and SVG exports carry the colors", () => {
+  const art = codec.render(core.demoImage(60, 60), { mode: "color", width: 24 });
+  assert.ok(/\x1b\[38;2;\d+;\d+;\d+m/.test(art));
+  const html = codec.toHtml(art);
+  assert.ok(html.startsWith("<pre") && /<span style="color:#[0-9a-f]{6};">/.test(html));
+  const svg = codec.toSvg(art);
+  assert.ok(svg.startsWith("<svg") && /<tspan [^>]*fill="#[0-9a-f]{6}"/.test(svg));
+  // plain art → svg has no per-run fills, one <text> per line
+  const plain = codec.toSvg("ab\ncd");
+  assert.strictEqual((plain.match(/<text /g) || []).length, 2);
+});
+
+test("edge overlay and banner styles", () => {
+  const art = codec.renderAscii(core.demoImage(120, 120), { width: 40, edges: true });
+  assert.ok(/[-|\/]/.test(art));
+  assert.ok(codec.renderBanner("GO", { style: "shadow" }).includes("░"));
+  assert.ok(codec.renderBanner("GO", { style: "quadrant" }).length > 0);
+});
+
+test("CLI: new modes, svg/html export, undither, auto palette", () => {
+  const run = (args) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+  let r = run(["quadrant", "--demo", "-w", "30"]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(/[▘▝▖▗▀▄█]/.test(r.stdout));
+  const svg = path.join(tmp, "a.svg");
+  r = run(["color", "--demo", "-w", "20", "-o", svg]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(fs.readFileSync(svg, "utf8").startsWith("<svg"));
+  const png = path.join(tmp, "auto.png");
+  r = run(["dither", "--demo", "-w", "40", "-p", "auto:4", "-a", "bluenoise", "-o", png]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(r.stderr.includes("4 colors"));
+  r = run(["undither", png, "-o", path.join(tmp, "un.png"), "--radius", "1"]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(tmp, "un.png")));
+});

@@ -1,6 +1,6 @@
 {
   "name": "@daronthedragon/ditherlab",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-first dithering and ASCII art lab: image → ASCII / braille / ANSI art, dithered PNGs, text banners — and back again (decode art to images). Web UI + CLI + agent skill. Zero dependencies.",
   "bin": {
     "ditherlab": "./bin/ditherlab.js"

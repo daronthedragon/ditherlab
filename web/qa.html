@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- Dev-only harness: loads the app in an iframe and exercises every feature
+     synchronously, printing a JSON report into #report. Not linked from the UI. -->
+<meta charset="utf-8"><title>ditherlab qa</title>
+<iframe id="f" src="index.html" style="width:1400px;height:900px;border:0"></iframe>
+<pre id="report">running…</pre>
+<script>
+const f = document.getElementById("f");
+f.onload = () => {
+  const w = f.contentWindow, d = w.document, $ = (id) => d.getElementById(id), L = w.__ditherlab;
+  const errors = [];
+  w.addEventListener("error", (e) => errors.push(e.message));
+  const out = {};
+  const set = (id, v) => { const el = $(id); if (el.type === "checkbox") el.checked = v; else el.value = v; el.dispatchEvent(new w.Event("input")); L.render(); };
+  const art = () => $("art").textContent;
+  try {
+    L.render();
+    out.initialRows = art().split("\n").length;
+    out.initialIsBraille = art().codePointAt(0) >= 0x2800;
+    out.modes = {}; for (const m of L.codec.MODES) { set("mode", m); out.modes[m] = art().length > 100 ? "ok" : "EMPTY"; }
+    set("mode", "ascii"); out.algs = {}; for (const a of L.core.ALGORITHMS) { set("alg", a); out.algs[a] = art().length > 100 ? "ok" : "EMPTY"; }
+    out.presets = {}; for (const b of d.querySelectorAll("#presets button")) { b.click(); L.render(); out.presets[b.textContent] = art().length > 50 ? "ok" : "EMPTY"; }
+    set("mode", "ansi"); out.ansiSpans = d.querySelectorAll("#art span").length;
+    out.statusCli = $("artInfo").textContent.includes("ditherlab ansi");
+    set("mode", "braille"); const braille = art();
+    d.querySelector('#tabs button[data-tab="decode"]').click();
+    $("decodeIn").value = braille; L.doDecode();
+    out.decodeInfo = $("decodeInfo").textContent;
+    $("undither").value = 15; $("undither").dispatchEvent(new w.Event("input")); out.unditherOut = $("unditherOut").textContent;
+    $("reencodeBtn").click(); out.reencodedName = $("filename").textContent;
+    d.querySelector('#tabs button[data-tab="image"]').click(); L.renderImage();
+    out.imgInfo = $("imgInfo").textContent; out.paletteRowVisibleOnImageTab = $("paletteRow").style.display !== "none";
+    d.querySelector('#tabs button[data-tab="banner"]').click();
+    $("bannerText").value = "QA"; $("bannerText").dispatchEvent(new w.Event("input"));
+    out.bannerRows = $("banner").textContent.split("\n").length;
+    $("bannerStyle").value = "shadow"; $("bannerStyle").dispatchEvent(new w.Event("input")); out.bannerShadowHasShade = $("banner").textContent.includes("░");
+    d.querySelector('#tabs button[data-tab="art"]').click(); L.render();
+    $("themeBtn").click(); out.themeAfterToggle = d.documentElement.dataset.theme; $("themeBtn").click();
+    $("fitBtn").click(); out.zoomAfterFit = $("zoom").value;
+    out.svgExport = L.codec.toSvg(art()).length > 500; out.htmlExport = L.codec.toHtml(art()).startsWith("<pre");
+    set("mode", "ascii"); set("customCharset", " .*#"); out.customCharsetOnly = /^[ .*#\n]+$/.test(art()); set("customCharset", "");
+    set("palette", "auto"); set("mode", "ansi"); out.autoPaletteSwatches = $("swatches").children.length; out.cliWithAuto = L.cliCommand();
+    set("palette", ""); set("mode", "braille");
+    out.stateKeys = Object.keys(L.state).length;
+  } catch (e) { errors.push("harness: " + e.message + " @ " + (e.stack || "").split("\n")[1]); }
+  out.errors = errors;
+  document.getElementById("report").textContent = JSON.stringify(out, null, 1);
+};
+</script>

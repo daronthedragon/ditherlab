@@ -9,112 +9,206 @@
 </head>
 <body>
 
-<aside id="controls">
-  <h1>dither<span>lab</span></h1>
+<header id="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <h1>dither<span>lab</span></h1>
+    <span class="tag">image ⇄ text art, locally</span>
+  </div>
+  <nav id="tabs" role="tablist" aria-label="workspace">
+    <button role="tab" data-tab="art" class="active" aria-selected="true">Text art</button>
+    <button role="tab" data-tab="image">Dithered image</button>
+    <button role="tab" data-tab="decode">Decode</button>
+    <button role="tab" data-tab="banner">Banner</button>
+  </nav>
+  <div class="right">
+    <button id="themeBtn" class="icon" title="toggle light / dark (T)">◐</button>
+    <a class="icon" href="https://github.com/daronthedragon/ditherlab" target="_blank" rel="noopener" title="source on GitHub">⌥</a>
+  </div>
+</header>
 
-  <label class="drop" id="drop">
-    <input type="file" id="file" accept="image/*">
-    <strong>drop an image</strong> or click to pick<br>
-    <em id="filename">no image — using demo scene</em>
-  </label>
-  <button id="useDemo" class="ghost">reset to demo scene</button>
-
-  <div class="group">
-    <label>mode
-      <select id="mode">
-        <option value="ascii">ascii ramp</option>
-        <option value="braille" selected>braille (2×4 dots)</option>
-        <option value="blocks">shade blocks ░▒▓</option>
-        <option value="half">mono half-blocks ▀</option>
-        <option value="ansi">color ANSI ▀</option>
-        <option value="edge">edge sketch /|\</option>
-      </select>
+<aside id="side">
+  <section class="panel">
+    <h2>Source</h2>
+    <label class="drop" id="drop" tabindex="0">
+      <input type="file" id="file" accept="image/*">
+      <span class="big">Drop an image</span>
+      <span class="small">click · paste (Ctrl+V) · drag</span>
+      <em id="filename">demo scene</em>
     </label>
+    <div class="row">
+      <button id="useDemo" class="ghost">demo scene</button>
+      <button id="camBtn" class="ghost" title="live webcam dithering">webcam</button>
+      <button id="camShot" class="ghost" hidden>freeze</button>
+    </div>
+    <video id="cam" hidden playsinline muted></video>
+  </section>
+
+  <section class="panel">
+    <h2>Presets</h2>
+    <div id="presets" class="chips"></div>
+  </section>
+
+  <details class="panel" open>
+    <summary>Output</summary>
+    <label>mode
+      <select id="mode"></select>
+    </label>
+    <p class="desc" id="modeDesc"></p>
+    <label class="range">width <output id="widthOut">100</output> <small>chars</small>
+      <input type="range" id="width" min="16" max="320" value="100">
+    </label>
+    <label class="range">cell aspect <output id="aspectOut">0.50</output>
+      <input type="range" id="aspect" min="30" max="100" value="50">
+    </label>
+    <div id="charsetRow">
+      <label>charset
+        <select id="charset"></select>
+      </label>
+      <input type="text" id="customCharset" placeholder="custom ramp · least → most ink" spellcheck="false" autocomplete="off">
+    </div>
+    <div id="paletteRow">
+      <label>palette
+        <select id="palette"></select>
+      </label>
+      <label class="range" id="autoNRow">auto colors <output id="autoNOut">8</output>
+        <input type="range" id="autoN" min="2" max="32" value="8">
+      </label>
+      <div id="swatches" class="swatches" aria-hidden="true"></div>
+    </div>
+    <div class="checks">
+      <label><input type="checkbox" id="edges"> edge overlay</label>
+      <label><input type="checkbox" id="space"> spaces in braille</label>
+    </div>
+  </details>
+
+  <details class="panel" open>
+    <summary>Dither</summary>
     <label>algorithm
       <select id="alg"></select>
     </label>
-    <label>width <output id="widthOut">100</output> chars
-      <input type="range" id="width" min="20" max="300" value="100">
+    <label class="range">strength <output id="strengthOut">1.00</output>
+      <input type="range" id="strength" min="0" max="100" value="100">
     </label>
-  </div>
-
-  <div class="group" id="charsetGroup">
-    <label>charset
-      <select id="charset"></select>
+    <label class="range">threshold <output id="thresholdOut">0.50</output>
+      <input type="range" id="threshold" min="1" max="99" value="50">
     </label>
-    <input type="text" id="customCharset" placeholder="custom ramp: least→most ink" spellcheck="false">
-  </div>
+    <div class="checks">
+      <label><input type="checkbox" id="serpentine" checked> serpentine scan</label>
+    </div>
+  </details>
 
-  <div class="group" id="paletteGroup">
-    <label>palette
-      <select id="palette"></select>
-    </label>
-  </div>
-
-  <div class="group">
-    <label>brightness <output id="brightnessOut">0</output>
+  <details class="panel" open>
+    <summary>Tone</summary>
+    <label class="range">brightness <output id="brightnessOut">0.00</output>
       <input type="range" id="brightness" min="-100" max="100" value="0"></label>
-    <label>contrast <output id="contrastOut">0</output>
+    <label class="range">contrast <output id="contrastOut">0.00</output>
       <input type="range" id="contrast" min="-95" max="95" value="0"></label>
-    <label>gamma <output id="gammaOut">1.0</output>
+    <label class="range">gamma <output id="gammaOut">1.0</output>
       <input type="range" id="gamma" min="20" max="300" value="100"></label>
-    <label>threshold <output id="thresholdOut">0.5</output>
-      <input type="range" id="threshold" min="1" max="99" value="50"></label>
+    <label class="range">sharpen <output id="sharpenOut">0.0</output>
+      <input type="range" id="sharpen" min="0" max="200" value="0"></label>
+    <label class="range">blur <output id="blurOut">0.0</output>
+      <input type="range" id="blur" min="0" max="60" value="0"></label>
     <div class="checks">
       <label><input type="checkbox" id="invert"> invert</label>
       <label><input type="checkbox" id="paper"> light background</label>
     </div>
-  </div>
+    <button id="resetTone" class="ghost">reset tone</button>
+  </details>
 
-  <div class="group">
-    <label>preview zoom <output id="zoomOut">10</output>px
-      <input type="range" id="zoom" min="3" max="24" value="10"></label>
-  </div>
-
-  <p class="hint">CLI: <code>ditherlab braille photo.jpg -w 80</code></p>
+  <p class="foot">
+    <a href="https://github.com/daronthedragon/ditherlab#commands" target="_blank" rel="noopener">CLI + agent skill docs</a> ·
+    <button id="shareBtn" class="link">copy share link</button>
+  </p>
 </aside>
 
 <main>
-  <nav id="tabs">
-    <button data-tab="art" class="active">text art</button>
-    <button data-tab="image">dithered image</button>
-    <button data-tab="decode">decode</button>
-  </nav>
-
-  <section id="tab-art" class="tab active">
-    <div class="bar">
-      <span id="artInfo"></span>
+  <section id="tab-art" class="tab active" role="tabpanel">
+    <div class="toolbar">
+      <div class="seg">
+        <button id="viewArt" class="active">art</button>
+        <button id="viewSrc">source</button>
+        <button id="viewSplit">split</button>
+      </div>
+      <label class="inline">zoom <input type="range" id="zoom" min="3" max="28" value="10"> <output id="zoomOut">10</output>px</label>
+      <button id="fitBtn" class="ghost" title="fit width">fit</button>
       <span class="spacer"></span>
-      <button id="copyArt">copy</button>
-      <button id="dlTxt">download .txt</button>
-      <button id="dlAnsi" hidden>download .ans</button>
+      <button id="copyArt" title="copy as plain text (C)">copy</button>
+      <button id="copyCli" title="copy the equivalent CLI command">copy CLI</button>
+      <div class="menu">
+        <button id="dlMenuBtn">download ▾</button>
+        <div class="menuList" id="dlMenu">
+          <button data-dl="txt">.txt plain text</button>
+          <button data-dl="ans">.ans with ANSI colors</button>
+          <button data-dl="html">.html colored</button>
+          <button data-dl="svg">.svg vector</button>
+          <button data-dl="png">.png rendered</button>
+        </div>
+      </div>
     </div>
-    <pre id="art"></pre>
+    <div class="stage" id="stage">
+      <pre id="art" tabindex="0" aria-live="polite"></pre>
+      <canvas id="srcCanvas" hidden></canvas>
+    </div>
+    <div class="status" id="artInfo"></div>
   </section>
 
-  <section id="tab-image" class="tab">
-    <div class="bar">
-      <span id="imgInfo"></span>
-      <label>px width <input type="number" id="pxWidth" min="8" max="4096" value="256"></label>
+  <section id="tab-image" class="tab" role="tabpanel">
+    <div class="toolbar">
+      <label class="inline">pixel width <input type="number" id="pxWidth" min="8" max="4096" value="320"></label>
+      <label class="inline">export scale <input type="number" id="pxScale" min="1" max="16" value="1"></label>
       <span class="spacer"></span>
       <button id="dlPng">download .png</button>
     </div>
-    <div class="canvasWrap"><canvas id="ditherCanvas"></canvas></div>
+    <div class="stage checker"><canvas id="ditherCanvas"></canvas></div>
+    <div class="status" id="imgInfo"></div>
   </section>
 
-  <section id="tab-decode" class="tab">
-    <div class="bar">
-      <span>paste ASCII / braille / ANSI art, get the image back</span>
+  <section id="tab-decode" class="tab" role="tabpanel">
+    <div class="toolbar">
+      <span class="hint">Paste ASCII · braille · block · ANSI art, or drop a .txt/.ans file — get the image back.</span>
       <span class="spacer"></span>
+      <label class="inline">kind
+        <select id="decodeKind">
+          <option value="">auto</option>
+          <option value="ramp">ascii ramp</option>
+          <option value="braille">braille</option>
+          <option value="quadrant">quadrant blocks</option>
+          <option value="sextant">sextants</option>
+          <option value="ansi">ANSI</option>
+        </select>
+      </label>
       <button id="decodeBtn">decode</button>
-      <button id="reencodeBtn" disabled>→ use as input image</button>
-      <button id="dlDecoded" disabled>download .png</button>
     </div>
     <textarea id="decodeIn" spellcheck="false" placeholder="paste art here…"></textarea>
-    <div class="bar"><span id="decodeInfo"></span></div>
-    <div class="canvasWrap"><canvas id="decodeCanvas"></canvas></div>
+    <div class="toolbar">
+      <span class="status" id="decodeInfo">—</span>
+      <span class="spacer"></span>
+      <label class="inline">undither <input type="range" id="undither" min="0" max="40" value="0"> <output id="unditherOut">0.0</output></label>
+      <button id="reencodeBtn" disabled>→ use as source</button>
+      <button id="dlDecoded" disabled>download .png</button>
+    </div>
+    <div class="stage checker"><canvas id="decodeCanvas"></canvas></div>
+  </section>
+
+  <section id="tab-banner" class="tab" role="tabpanel">
+    <div class="toolbar">
+      <input type="text" id="bannerText" value="DITHER" spellcheck="false" autocomplete="off" placeholder="TEXT">
+      <label class="inline">style
+        <select id="bannerStyle"></select>
+      </label>
+      <label class="inline">scale <input type="number" id="bannerScale" min="1" max="4" value="1"></label>
+      <label class="inline">ink <input type="text" id="bannerChar" value="█" maxlength="2"></label>
+      <span class="spacer"></span>
+      <button id="copyBanner">copy</button>
+    </div>
+    <div class="stage"><pre id="banner"></pre></div>
+    <div class="status">5×7 bitmap font · A–Z 0–9 punctuation · <code>ditherlab text "…"</code></div>
   </section>
 </main>
+
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script src="../src/core.js"></script>
 <script src="../src/font5x7.js"></script>

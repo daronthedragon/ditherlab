@@ -6,7 +6,7 @@
 
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blueviolet)](package.json)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/tests-14%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-23%20passing-brightgreen)](#development)
 [![License](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 
 </div>
@@ -105,7 +105,14 @@ git clone https://github.com/daronthedragon/ditherlab.git
 node ditherlab/bin/serve.js
 ```
 
-Drag an image in, pick a mode, copy the art. Tabs for text art, dithered PNG export, and decoding pasted art.
+Drag, paste (Ctrl+V), or point a webcam at it; pick a preset or dial in the mode, dither, tone and palette; copy the art, the equivalent CLI line, or a share link. Tabs for text art, dithered PNG export, decoding pasted art (with an undither slider), and banners.
+
+<p align="center">
+  <img src="assets/web-ui.png" width="900"
+       alt="ditherlab web UI: sidebar with source, presets, output, dither and tone panels; main stage showing the demo scene as PICO-8 palette truecolor half-block art, with the equivalent CLI command in the status bar">
+</p>
+
+<sub>The web UI rendering the demo scene through the PICO-8 preset. Real screenshot, .</sub>
 
 **CLI** — run directly or put it on PATH with `npm link`:
 
@@ -123,17 +130,24 @@ PNG, BMP, PGM/PPM decode with zero dependencies; JPEG/WebP/GIF/anything-else wor
 | `ditherlab braille <img>` | 2×4 braille dots — highest detail per character |
 | `ditherlab blocks <img>` | `░▒▓█` shade blocks |
 | `ditherlab half <img>` | mono `▀▄█` half-blocks, 2 pixels per character |
+| `ditherlab quadrant <img>` | `▘▝▖▗▚▞` quadrant blocks, 2×2 pixels per character |
+| `ditherlab sextant <img>` | 2×3 sextant blocks (Unicode 13, needs a modern font) |
 | `ditherlab ansi <img>` | truecolor ANSI half-blocks for terminals (`-p gb` to quantize) |
+| `ditherlab color <img>` | ramp characters with a truecolor foreground per cell |
 | `ditherlab edge <img>` | Sobel edge sketch with `-\|/\` strokes |
 | `ditherlab dither <img> -o out.png` | dithered image file (`-p bw gray4 gray16 gb cga amber green` or `"#hex,#hex"`) |
-| `ditherlab decode <art.txt> -o out.png` | ASCII / braille / ANSI art → image (auto-detects; stdin works) |
+| `ditherlab decode <art.txt> -o out.png` | ASCII / braille / quadrant / sextant / ANSI art → image (auto-detects; stdin works) |
+| `ditherlab undither <img> -o out.png` | blur a dithered image back into the tones that produced it (`--radius`) |
 | `ditherlab text "MSG"` | 5×7 banner (`--style block\|half\|braille`, `--scale N`) |
 | `ditherlab demo [mode]` | render the built-in test scene, no image needed |
 | `ditherlab info` | list modes, algorithms, charsets, palettes |
+| `ditherlab serve [port]` | open the local web UI |
 
-Common flags: `-w` width in chars, `-a` algorithm, `--invert`, `--paper` (light background), `--brightness/--contrast/--gamma`, `--threshold`, `--seed`, `-o` output file.
+Common flags: `-w` width in chars, `-a` algorithm, `--strength` (dither amount), `--edges` (stroke overlay on ramp modes), `--invert`, `--paper` (light background), `--brightness/--contrast/--gamma/--sharpen/--blur`, `--threshold`, `--seed`, `-o` output file — text modes write `.txt .ans .html .svg` by extension.
 
-**Algorithms:** floyd-steinberg (default), atkinson, jjn, stucki, burkes, sierra, sierra-lite, bayer2/4/8, halftone, random, none.
+**Algorithms:** floyd-steinberg (default), atkinson, jjn, stucki, burkes, sierra, sierra-lite, stevenson-arce, riemersma (Hilbert curve), bayer2/4/8/16, halftone, halftone8, bluenoise (64×64 void-and-cluster, generated at runtime), random, none.
+
+**Palettes:** bw gray4 gray16 gb cga ega pico8 c64 zx rgb8 amber green sepia blueprint, `auto:N` (median cut from the image), or any `"#hex,#hex,…"` list.
 
 ## Color in the terminal
 
@@ -207,10 +221,12 @@ they measure whether the skill makes an agent *discover* and use it — so
 npm test
 ```
 
-14 tests, `node:test`, no dev dependencies either: dither math (kernel energy
-conservation, Bayer matrix properties, palette purity), exact braille and PNG
-round-trips, ANSI encode/decode fidelity, hand-built BMP fixtures, CLI
-end-to-end including stdin decoding.
+23 tests, `node:test`, no dev dependencies either: dither math (kernel energy
+conservation, Bayer and blue-noise matrix properties, Hilbert coverage,
+palette purity, auto-palette bounds), exact braille / quadrant / sextant and
+PNG round-trips, ANSI encode/decode fidelity, HTML/SVG export, hand-built BMP
+fixtures, CLI end-to-end including stdin decoding. `web/qa.html` drives every
+control of the UI in a real browser and prints a JSON report.
 
 Layout: `src/core.js` (grayscale + dither engine + palettes) and
 `src/artcodec.js` (encoders/decoders/font) are pure and shared verbatim by the

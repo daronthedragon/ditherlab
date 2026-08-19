@@ -9,6 +9,7 @@ const path = require("path");
 
 const ROOT = path.join(__dirname, "..");
 const PORT = Number(process.env.PORT || process.argv[2] || 8747);
+const OPEN = process.env.DITHERLAB_NO_OPEN ? false : true;
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -33,5 +34,11 @@ http.createServer((req, res) => {
     res.end(data);
   });
 }).listen(PORT, () => {
-  console.log("ditherlab UI → http://localhost:" + PORT + "/");
+  const url = "http://localhost:" + PORT + "/web/";
+  console.log("ditherlab UI → " + url);
+  if (OPEN) {
+    const { spawn } = require("child_process");
+    const cmd = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
+    try { spawn(cmd[0], cmd[1], { stdio: "ignore", detached: true }).unref(); } catch (e) { /* headless: fine */ }
+  }
 });

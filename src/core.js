@@ -1,5 +1,5 @@
 /*
- * ditherlab core — grayscale pipeline, dither engine, palettes.
+ * ditherlab core — grayscale pipeline, dither engine, palettes, filters.
  * Pure functions, zero dependencies. Loads two ways:
  *   - browser classic script:  <script src="src/core.js">  → window.DitherCore
  *   - node CJS:                require("./core.js")
@@ -41,7 +41,7 @@ const DitherCore = (() => {
     return { data: g, width: gray.width, height: gray.height };
   }
 
-  // Box-filter resample (area average) — good for the heavy downscales art needs.
+  // Box-filter resample (area average) — right for the heavy downscales art needs.
   function resampleGray(gray, dw, dh) {
     const data = gray.data, sw = gray.width, sh = gray.height;
     dw = Math.max(1, Math.round(dw)); dh = Math.max(1, Math.round(dh));
@@ -84,6 +84,69 @@ const DitherCore = (() => {
     return { data: out, width: dw, height: dh };
   }
 
+  // ---------------------------------------------------------------- filters
+
+  // Separable Gaussian blur on one float plane (clamped edges).
+  function gaussianPlane(src, w, h, sigma) {
+    if (!(sigma > 0)) return Float32Array.from(src);
+    const r = Math.max(1, Math.ceil(sigma * 3));
+    const k = new Float32Array(2 * r + 1);
+    let s = 0;
+    for (let i = -r; i <= r; i++) { k[i + r] = Math.exp(-(i * i) / (2 * sigma * sigma)); s += k[i + r]; }
+    for (let i = 0; i < k.length; i++) k[i] /= s;
+    const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        let acc = 0;
+        for (let i = -r; i <= r; i++) {
+          const xx = x + i < 0 ? 0 : x + i >= w ? w - 1 : x + i;
+          acc += src[y * w + xx] * k[i + r];
+        }
+        tmp[y * w + x] = acc;
+      }
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        let acc = 0;
+        for (let i = -r; i <= r; i++) {
+          const yy = y + i < 0 ? 0 : y + i >= h ? h - 1 : y + i;
+          acc += tmp[yy * w + x] * k[i + r];
+        }
+        out[y * w + x] = acc;
+      }
+    return out;
+  }
+
+  function blurGray(gray, sigma) {
+    return { data: gaussianPlane(gray.data, gray.width, gray.height, sigma), width: gray.width, height: gray.height };
+  }
+
+  // Unsharp mask: g + amount * (g - blur(g)).
+  function sharpenGray(gray, amount, sigma) {
+    if (!(amount > 0)) return gray;
+    const b = gaussianPlane(gray.data, gray.width, gray.height, sigma || 1);
+    const out = new Float32Array(gray.data.length);
+    for (let i = 0; i < out.length; i++) {
+      const v = gray.data[i] + amount * (gray.data[i] - b[i]);
+      out[i] = v < 0 ? 0 : v > 1 ? 1 : v;
+    }
+    return { data: out, width: gray.width, height: gray.height };
+  }
+
+  // Per-channel Gaussian on RGBA (alpha untouched). Also the "undither" op:
+  // a dithered 1-bit image blurred back into the tones that produced it.
+  function blurRGBA(img, sigma) {
+    const { width: w, height: h } = img;
+    const out = new Uint8ClampedArray(img.data.length);
+    const plane = new Float32Array(w * h);
+    for (let c = 0; c < 3; c++) {
+      for (let i = 0; i < w * h; i++) plane[i] = img.data[i * 4 + c];
+      const b = gaussianPlane(plane, w, h, sigma);
+      for (let i = 0; i < w * h; i++) out[i * 4 + c] = b[i];
+    }
+    for (let i = 0; i < w * h; i++) out[i * 4 + 3] = img.data[i * 4 + 3];
+    return { data: out, width: w, height: h };
+  }
+
   // ---------------------------------------------------------------- dither
 
   // Error-diffusion kernels: taps are [dx, dy, weight] / div.
@@ -95,9 +158,10 @@ const DitherCore = (() => {
     "burkes":          { div: 32, taps: [[1, 0, 8], [2, 0, 4], [-2, 1, 2], [-1, 1, 4], [0, 1, 8], [1, 1, 4], [2, 1, 2]] },
     "sierra":          { div: 32, taps: [[1, 0, 5], [2, 0, 3], [-2, 1, 2], [-1, 1, 4], [0, 1, 5], [1, 1, 4], [2, 1, 2], [-1, 2, 2], [0, 2, 3], [1, 2, 2]] },
     "sierra-lite":     { div: 4,  taps: [[1, 0, 2], [-1, 1, 1], [0, 1, 1]] },
+    "stevenson-arce":  { div: 200, taps: [[2, 0, 32], [-3, 1, 12], [-1, 1, 26], [1, 1, 30], [3, 1, 16], [-2, 2, 12], [0, 2, 26], [2, 2, 12], [-3, 3, 5], [-1, 3, 12], [1, 3, 12], [3, 3, 5]] },
   };
 
-  function bayerMatrix(n) { // n = 2, 4, 8 ... (power of two)
+  function bayerMatrix(n) { // n = 2, 4, 8, 16 ... (power of two)
     let m = [[0]], size = 1;
     while (size < n) {
       const s2 = size * 2, next = [];
@@ -121,6 +185,24 @@ const DitherCore = (() => {
     [15, 10, 9, 14],
   ];
 
+  // n×n clustered dot, two dots per cell (centre + tiling corner) so the
+  // screen reads as a 45° halftone. Cells ranked by distance to nearest dot.
+  function clusteredDot(n) {
+    const c = (n - 1) / 2, cells = [];
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const dc = Math.hypot(x - c, y - c);
+        const ex = Math.min(x + 0.5, n - 0.5 - x), ey = Math.min(y + 0.5, n - 0.5 - y);
+        const dk = Math.hypot(ex, ey);
+        cells.push({ x, y, key: Math.min(dc, dk), tie: Math.atan2(y - c, x - c) });
+      }
+    cells.sort((a, b) => a.key - b.key || a.tie - b.tie);
+    const m = [];
+    for (let y = 0; y < n; y++) m.push(new Array(n));
+    cells.forEach((cell, i) => { m[cell.y][cell.x] = i; });
+    return m;
+  }
+
   function mulberry32(seed) {
     let a = seed >>> 0;
     return function () {
@@ -131,13 +213,73 @@ const DitherCore = (() => {
     };
   }
 
+  // 64×64 blue-noise threshold matrix via Ulichney's void-and-cluster.
+  // Generated once (~50ms), deterministic, cached.
+  let BLUE = null;
+  function blueNoiseMatrix() {
+    if (BLUE) return BLUE;
+    const N = 64, sigma = 1.9, NN = N * N;
+    const kern = new Float32Array(NN);
+    for (let dy = 0; dy < N; dy++)
+      for (let dx = 0; dx < N; dx++) {
+        const ex = Math.min(dx, N - dx), ey = Math.min(dy, N - dy);
+        kern[dy * N + dx] = Math.exp(-(ex * ex + ey * ey) / (2 * sigma * sigma));
+      }
+    const pat = new Uint8Array(NN), energy = new Float32Array(NN);
+    const addE = (p, sign) => {
+      const px = p % N, py = (p / N) | 0;
+      for (let y = 0; y < N; y++) {
+        const row = ((y - py + N) % N) * N;
+        for (let x = 0; x < N; x++) energy[y * N + x] += sign * kern[row + ((x - px + N) % N)];
+      }
+    };
+    const rnd = mulberry32(7);
+    let ones = 0;
+    const start = Math.floor(NN / 10);
+    while (ones < start) { const p = Math.floor(rnd() * NN); if (!pat[p]) { pat[p] = 1; addE(p, 1); ones++; } }
+    const tightest = () => { let b = -1, bv = -Infinity; for (let p = 0; p < NN; p++) if (pat[p] && energy[p] > bv) { bv = energy[p]; b = p; } return b; };
+    const largestVoid = () => { let b = -1, bv = Infinity; for (let p = 0; p < NN; p++) if (!pat[p] && energy[p] < bv) { bv = energy[p]; b = p; } return b; };
+    for (let it = 0; it < NN; it++) { // relax the initial pattern
+      const t = tightest(); pat[t] = 0; addE(t, -1);
+      const v = largestVoid(); pat[v] = 1; addE(v, 1);
+      if (v === t) break;
+    }
+    const rank = new Int32Array(NN);
+    const pat0 = Uint8Array.from(pat), e0 = Float32Array.from(energy);
+    let n1 = ones;
+    while (n1 > 0) { const t = tightest(); pat[t] = 0; addE(t, -1); n1--; rank[t] = n1; }
+    pat.set(pat0); energy.set(e0); n1 = ones;
+    // Phases 2 and 3 coincide under a toroidal kernel: the tightest cluster
+    // of zeros is exactly the largest void of ones.
+    while (n1 < NN) { const v = largestVoid(); pat[v] = 1; addE(v, 1); rank[v] = n1; n1++; }
+    const m = [];
+    for (let y = 0; y < N; y++) { const row = new Array(N); for (let x = 0; x < N; x++) row[x] = rank[y * N + x]; m.push(row); }
+    BLUE = m;
+    return m;
+  }
+
+  // Hilbert curve index → (x, y) on an n×n grid (n power of two).
+  function hilbertD2XY(n, d) {
+    let x = 0, y = 0, t = d;
+    for (let s = 1; s < n; s *= 2) {
+      const rx = 1 & (t >> 1), ry = 1 & (t ^ rx);
+      if (ry === 0) { if (rx === 1) { x = s - 1 - x; y = s - 1 - y; } const tmp = x; x = y; y = tmp; }
+      x += s * rx; y += s * ry; t >>= 2;
+    }
+    return [x, y];
+  }
+
   const ALGORITHMS = [
     "floyd-steinberg", "atkinson", "jjn", "stucki", "burkes", "sierra",
-    "sierra-lite", "bayer2", "bayer4", "bayer8", "halftone", "random", "none",
+    "sierra-lite", "stevenson-arce", "riemersma",
+    "bayer2", "bayer4", "bayer8", "bayer16", "halftone", "halftone8", "bluenoise",
+    "random", "none",
   ];
 
   function orderedMatrixFor(alg) {
     if (alg === "halftone") return HALFTONE4;
+    if (alg === "halftone8") return clusteredDot(8);
+    if (alg === "bluenoise") return blueNoiseMatrix();
     if (alg.indexOf("bayer") === 0) return bayerMatrix(parseInt(alg.slice(5), 10) || 4);
     return null;
   }
@@ -145,6 +287,7 @@ const DitherCore = (() => {
   /**
    * Quantize a gray image to `levels` evenly spaced values with dithering.
    * Returns a gray image whose values are the quantized 0..1 levels.
+   * opts: alg, levels, threshold, serpentine, seed, strength (0..1)
    */
   function ditherGray(gray, opts) {
     opts = opts || {};
@@ -153,24 +296,24 @@ const DitherCore = (() => {
     const threshold = opts.threshold == null ? 0.5 : opts.threshold;
     const serpentine = opts.serpentine !== false;
     const seed = opts.seed == null ? 1234 : opts.seed;
+    const strength = opts.strength == null ? 1 : Math.max(0, Math.min(1, opts.strength));
     const w = gray.width, h = gray.height;
     const step = 1 / (levels - 1);
     const out = new Float32Array(w * h);
     const quant = (v) => {
-      // Two levels honour the threshold; more levels quantize uniformly.
-      if (levels === 2) return v >= threshold ? 1 : 0;
+      if (levels === 2) return v >= threshold ? 1 : 0; // two levels honour the threshold
       const q = Math.round(v / step) * step;
       return q < 0 ? 0 : q > 1 ? 1 : q;
     };
 
-    if (alg === "none") {
+    if (alg === "none" || strength === 0) {
       for (let i = 0; i < out.length; i++) out[i] = quant(gray.data[i]);
       return { data: out, width: w, height: h };
     }
     if (alg === "random") {
       const rnd = mulberry32(seed);
       for (let i = 0; i < out.length; i++)
-        out[i] = quant(gray.data[i] + (rnd() - 0.5) * step);
+        out[i] = quant(gray.data[i] + (rnd() - 0.5) * step * strength);
       return { data: out, width: w, height: h };
     }
     const matrix = orderedMatrixFor(alg);
@@ -179,8 +322,26 @@ const DitherCore = (() => {
       for (let y = 0; y < h; y++)
         for (let x = 0; x < w; x++) {
           const t = (matrix[y % n][x % n] + 0.5) / n2 - 0.5; // -0.5..0.5
-          out[y * w + x] = quant(gray.data[y * w + x] + t * step);
+          out[y * w + x] = quant(gray.data[y * w + x] + t * step * strength);
         }
+      return { data: out, width: w, height: h };
+    }
+    if (alg === "riemersma") {
+      // Hilbert-curve traversal with an exponentially weighted error history.
+      let n = 1; while (n < Math.max(w, h)) n *= 2;
+      const Q = 16, R = 16, weights = new Float32Array(Q), errs = new Float32Array(Q);
+      for (let i = 0; i < Q; i++) weights[i] = Math.exp((-Math.log(R) * (Q - 1 - i)) / (Q - 1));
+      let head = 0;
+      for (let d = 0; d < n * n; d++) {
+        const xy = hilbertD2XY(n, d), x = xy[0], y = xy[1];
+        if (x >= w || y >= h) continue;
+        let acc = 0;
+        for (let i = 0; i < Q; i++) acc += weights[i] * errs[(head + i) % Q];
+        const p = gray.data[y * w + x];
+        const q = quant(p + acc * strength);
+        out[y * w + x] = q;
+        errs[head] = p - q; head = (head + 1) % Q;
+      }
       return { data: out, width: w, height: h };
     }
 
@@ -194,7 +355,7 @@ const DitherCore = (() => {
         const v = buf[y * w + x];
         const q = quant(v);
         out[y * w + x] = q;
-        const err = v - q;
+        const err = (v - q) * strength;
         for (let ti = 0; ti < k.taps.length; ti++) {
           const tap = k.taps[ti];
           const nx = x + (rev ? -tap[0] : tap[0]), ny = y + tap[1];
@@ -209,9 +370,9 @@ const DitherCore = (() => {
   // ---------------------------------------------------------------- palettes
 
   const PALETTES = {
-    bw:     ["#000000", "#ffffff"],
-    gray4:  ["#000000", "#555555", "#aaaaaa", "#ffffff"],
-    gray16: (function () {
+    bw:        ["#000000", "#ffffff"],
+    gray4:     ["#000000", "#555555", "#aaaaaa", "#ffffff"],
+    gray16:    (function () {
       const out = [];
       for (let i = 0; i < 16; i++) {
         const v = Math.round((i * 255) / 15).toString(16);
@@ -220,10 +381,21 @@ const DitherCore = (() => {
       }
       return out;
     })(),
-    gb:     ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"],
-    cga:    ["#000000", "#55ffff", "#ff55ff", "#ffffff"],
-    amber:  ["#100800", "#ffb000"],
-    green:  ["#001100", "#33ff33"],
+    gb:        ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"],
+    cga:       ["#000000", "#55ffff", "#ff55ff", "#ffffff"],
+    ega:       ["#000000", "#0000aa", "#00aa00", "#00aaaa", "#aa0000", "#aa00aa", "#aa5500", "#aaaaaa",
+                "#555555", "#5555ff", "#55ff55", "#55ffff", "#ff5555", "#ff55ff", "#ffff55", "#ffffff"],
+    pico8:     ["#000000", "#1d2b53", "#7e2553", "#008751", "#ab5236", "#5f574f", "#c2c3c7", "#fff1e8",
+                "#ff004d", "#ffa300", "#ffec27", "#00e436", "#29adff", "#83769c", "#ff77a8", "#ffccaa"],
+    c64:       ["#000000", "#ffffff", "#880000", "#aaffee", "#cc44cc", "#00cc55", "#0000aa", "#eeee77",
+                "#dd8855", "#664400", "#ff7777", "#333333", "#777777", "#aaff66", "#0088ff", "#bbbbbb"],
+    zx:        ["#000000", "#0000d7", "#d70000", "#d700d7", "#00d700", "#00d7d7", "#d7d700", "#d7d7d7",
+                "#0000ff", "#ff0000", "#ff00ff", "#00ff00", "#00ffff", "#ffff00", "#ffffff"],
+    rgb8:      ["#000000", "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#ffffff"],
+    amber:     ["#100800", "#ffb000"],
+    green:     ["#001100", "#33ff33"],
+    sepia:     ["#2b1d0e", "#f4e4c1"],
+    blueprint: ["#0b2a6b", "#e9f1ff"],
   };
 
   function parseColor(s) {
@@ -234,12 +406,53 @@ const DitherCore = (() => {
     throw new Error("bad color: " + s);
   }
 
-  function resolvePalette(p) {
-    if (Array.isArray(p)) return p.map(parseColor);
+  // Median-cut palette from an image: n representative colors.
+  function quantizePalette(img, n) {
+    n = Math.max(2, Math.min(256, n | 0 || 8));
+    const N = img.width * img.height, step = Math.max(1, Math.floor(N / 16384));
+    let px = [];
+    for (let i = 0; i < N; i += step) {
+      const p = i * 4;
+      if (img.data[p + 3] < 128) continue;
+      px.push([img.data[p], img.data[p + 1], img.data[p + 2]]);
+    }
+    if (!px.length) return [[0, 0, 0], [255, 255, 255]];
+    let boxes = [px];
+    while (boxes.length < n) {
+      let bi = -1, br = -1, bc = 0;
+      boxes.forEach((b, i) => {
+        if (b.length < 2) return;
+        for (let c = 0; c < 3; c++) {
+          let lo = 255, hi = 0;
+          for (const q of b) { if (q[c] < lo) lo = q[c]; if (q[c] > hi) hi = q[c]; }
+          if (hi - lo > br) { br = hi - lo; bi = i; bc = c; }
+        }
+      });
+      if (bi < 0) break;
+      const b = boxes[bi];
+      b.sort((a, q) => a[bc] - q[bc]);
+      const mid = b.length >> 1;
+      boxes.splice(bi, 1, b.slice(0, mid), b.slice(mid));
+    }
+    return boxes.map((b) => {
+      let r = 0, g = 0, bl = 0;
+      for (const q of b) { r += q[0]; g += q[1]; bl += q[2]; }
+      return [Math.round(r / b.length), Math.round(g / b.length), Math.round(bl / b.length)];
+    });
+  }
+
+  // Palette spec → [[r,g,b],...]. Names, "auto:N" (needs img), or hex lists.
+  function resolvePalette(p, img) {
+    if (Array.isArray(p)) return p.map((c) => (Array.isArray(c) ? c : parseColor(c)));
     if (typeof p === "string") {
       if (PALETTES[p]) return PALETTES[p].map(parseColor);
+      const auto = /^auto(?::(\d+))?$/.exec(p);
+      if (auto) {
+        if (!img) throw new Error("auto palette needs an image");
+        return quantizePalette(img, auto[1] ? Number(auto[1]) : 8);
+      }
       const parts = p.split(/[,\s]+/).filter(Boolean);
-      if (parts.length < 2) throw new Error("unknown palette: " + p + " (have: " + Object.keys(PALETTES).join(", ") + ", or a list of hex colors)");
+      if (parts.length < 2) throw new Error("unknown palette: " + p + " (have: " + Object.keys(PALETTES).join(", ") + ", auto:N, or a list of hex colors)");
       return parts.map(parseColor);
     }
     throw new Error("palette must be a name or list of hex colors");
@@ -255,7 +468,8 @@ const DitherCore = (() => {
     const alg = opts.alg || "floyd-steinberg";
     const serpentine = opts.serpentine !== false;
     const seed = opts.seed == null ? 1234 : opts.seed;
-    const pal = resolvePalette(opts.palette || "bw");
+    const strength = opts.strength == null ? 1 : Math.max(0, Math.min(1, opts.strength));
+    const pal = resolvePalette(opts.palette || "bw", img);
     const w = img.width, h = img.height;
     const buf = new Float32Array(w * h * 3);
     for (let i = 0, p = 0; i < w * h; i++, p += 4) {
@@ -276,15 +490,40 @@ const DitherCore = (() => {
     const out = new Uint8ClampedArray(w * h * 4);
     const indices = new Uint8Array(w * h);
     const k = KERNELS[alg];
-    let matrix = null, rnd = null;
+    let matrix = null, rnd = null, hilbert = false;
     if (!k && alg !== "none") {
       matrix = orderedMatrixFor(alg);
       if (!matrix) {
         if (alg === "random") rnd = mulberry32(seed);
+        else if (alg === "riemersma") hilbert = true;
         else throw new Error("unknown algorithm: " + alg);
       }
     }
-    const spread = 255 / Math.max(2, Math.cbrt(pal.length));
+    const spread = (255 / Math.max(2, Math.cbrt(pal.length))) * strength;
+    const emit = (x, y, r, g, b) => {
+      const pi = nearest(r, g, b);
+      indices[y * w + x] = pi;
+      const q = (y * w + x) * 4;
+      out[q] = pal[pi][0]; out[q + 1] = pal[pi][1]; out[q + 2] = pal[pi][2]; out[q + 3] = 255;
+      return pi;
+    };
+    if (hilbert) {
+      let n = 1; while (n < Math.max(w, h)) n *= 2;
+      const Q = 16, R = 16, weights = new Float32Array(Q), er = new Float32Array(Q), eg = new Float32Array(Q), eb = new Float32Array(Q);
+      for (let i = 0; i < Q; i++) weights[i] = Math.exp((-Math.log(R) * (Q - 1 - i)) / (Q - 1));
+      let head = 0;
+      for (let d = 0; d < n * n; d++) {
+        const xy = hilbertD2XY(n, d), x = xy[0], y = xy[1];
+        if (x >= w || y >= h) continue;
+        let ar = 0, ag = 0, ab = 0;
+        for (let i = 0; i < Q; i++) { const j = (head + i) % Q; ar += weights[i] * er[j]; ag += weights[i] * eg[j]; ab += weights[i] * eb[j]; }
+        const j = (y * w + x) * 3;
+        const pi = emit(x, y, buf[j] + ar * strength, buf[j + 1] + ag * strength, buf[j + 2] + ab * strength);
+        er[head] = buf[j] - pal[pi][0]; eg[head] = buf[j + 1] - pal[pi][1]; eb[head] = buf[j + 2] - pal[pi][2];
+        head = (head + 1) % Q;
+      }
+      return { data: out, width: w, height: h, indices, palette: pal };
+    }
     for (let y = 0; y < h; y++) {
       const rev = serpentine && (y & 1) && k;
       for (let i = 0; i < w; i++) {
@@ -299,12 +538,9 @@ const DitherCore = (() => {
           const t = rnd() - 0.5;
           r += t * spread; g += t * spread; b += t * spread;
         }
-        const pi = nearest(r, g, b);
-        indices[y * w + x] = pi;
-        const q = (y * w + x) * 4;
-        out[q] = pal[pi][0]; out[q + 1] = pal[pi][1]; out[q + 2] = pal[pi][2]; out[q + 3] = 255;
+        const pi = emit(x, y, r, g, b);
         if (k) {
-          const er = buf[j] - pal[pi][0], eg = buf[j + 1] - pal[pi][1], eb = buf[j + 2] - pal[pi][2];
+          const er = (buf[j] - pal[pi][0]) * strength, eg = (buf[j + 1] - pal[pi][1]) * strength, eb = (buf[j + 2] - pal[pi][2]) * strength;
           for (let ti = 0; ti < k.taps.length; ti++) {
             const tap = k.taps[ti];
             const nx = x + (rev ? -tap[0] : tap[0]), ny = y + tap[1];
@@ -322,7 +558,7 @@ const DitherCore = (() => {
   // ---------------------------------------------------------------- test card
 
   // Procedural demo scene (lit sphere on a gradient, checker corner) so the
-  // CLI, tests, and the skill can run with no input image at all.
+  // CLI, tests, UI, and the skill can run with no input image at all.
   function demoImage(w, h) {
     w = w || 256; h = h || 256;
     const data = new Uint8ClampedArray(w * h * 4);
@@ -330,15 +566,12 @@ const DitherCore = (() => {
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         let r, g, b;
-        // background: vertical gradient
         const t = y / (h - 1);
         r = 235 - 205 * t; g = 240 - 210 * t; b = 250 - 215 * t;
-        // checkerboard floor, bottom-right corner
         if (x > w * 0.62 && y > h * 0.62) {
           const c = ((x >> 4) + (y >> 4)) & 1 ? 250 : 40;
           r = g = b = c;
         }
-        // sphere with a light from the upper left
         const dx = x - cx, dy = y - cy, d = Math.sqrt(dx * dx + dy * dy);
         if (d < R) {
           const z = Math.sqrt(R * R - dx * dx - dy * dy);
@@ -356,8 +589,9 @@ const DitherCore = (() => {
 
   return {
     toGray, adjustGray, resampleGray, resampleRGBA,
-    ditherGray, ditherRGB, bayerMatrix, mulberry32,
-    KERNELS, ALGORITHMS, PALETTES, resolvePalette, parseColor,
+    gaussianPlane, blurGray, sharpenGray, blurRGBA,
+    ditherGray, ditherRGB, bayerMatrix, clusteredDot, blueNoiseMatrix, hilbertD2XY, mulberry32,
+    KERNELS, ALGORITHMS, PALETTES, resolvePalette, parseColor, quantizePalette,
     demoImage,
   };
 })();
