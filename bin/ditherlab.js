@@ -54,7 +54,16 @@ Usage:
   ditherlab demo [mode]                  render the built-in test scene, no image needed
   ditherlab info                         list modes, algorithms, charsets, palettes, glyph densities
   ditherlab serve [port]                 open the local web UI
-  ditherlab mcp                          run as an MCP server over stdio (for agents)
+  ditherlab mcp                          run as an MCP server over stdio (works with any MCP client)
+  ditherlab agents                       wire ANY agent to this tool: status table, or
+    agents install <name|all>            write the instructions where that agent reads them —
+                                         agentsmd (AGENTS.md: Codex/Jules/Amp/opencode/…), claude (full skill),
+                                         cursor, windsurf, cline, roo, copilot, gemini, zed
+                                         [--global] for the per-user location, [--dir <path>] for another project
+    agents remove <name|all>             undo an install (shared files lose only the marked section)
+    agents mcp [client] [--write]        MCP config for cursor|windsurf|cline|roo|vscode|zed|gemini|codex|claude|json;
+                                         --write merges into the project file where that is safe
+    agents md                            print the generic instructions document (pipe it anywhere)
 
 Options:
   -w, --width <n>     output width in characters (dither: pixels). default 80 (braille 60)
@@ -121,7 +130,7 @@ function fail(msg) {
 function parseArgs(argv) {
   const opts = { _: [] };
   const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help", f: "font" };
-  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip", "linear", "oklab", "list", "center", "right", "fix", "pad", "junctions", "strict", "ascii", "unicode", "no-header", "rules", "no-title"]);
+  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip", "linear", "oklab", "list", "center", "right", "fix", "pad", "junctions", "strict", "ascii", "unicode", "no-header", "rules", "no-title", "global", "write", "all"]);
   const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate", "tabs", "max-width", "padding", "margin"]);
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
@@ -711,6 +720,33 @@ async function main() {
     const dens = codec.glyphTable().slice().sort((a, b) => a.ink - b.ink).map((g) => g.ch + ":" + g.ink);
     lines.push("glyph ink (5x7 font, least→most, of 35 px): " + dens.join(" "));
     process.stdout.write(lines.join("\n") + "\n");
+    return;
+  }
+
+  if (cmd === "agents" || cmd === "agent") {
+    const agents = require("../src/agents.js");
+    const sub = opts._[0];
+    const aOpts = { dir: opts.dir, global: !!opts.global, linked: true };
+    const show = (r) => { for (const x of [].concat(r)) process.stdout.write("  " + (x.id || "").padEnd(9) + x.action.padEnd(18) + " " + x.file + "\n"); };
+    try {
+      if (!sub || sub === "list" || sub === "status") {
+        process.stdout.write("agent      project (" + (opts.dir || process.cwd()) + ")   global\n");
+        for (const r of agents.status(aOpts)) process.stdout.write("  " + r.id.padEnd(9) + r.project.padEnd(26) + r.global + "   — " + r.name + "\n");
+        process.stdout.write("\ninstall: ditherlab agents install <name|all> [--global] [--dir <project>]\nMCP:     ditherlab agents mcp <client> [--write]\n");
+        return;
+      }
+      if (sub === "md" || sub === "doc") { process.stdout.write(agents.doc(aOpts)); return; }
+      if (sub === "install") { const id = opts._[1] || (opts.all ? "all" : null); if (!id) fail("agents install <" + agents.TARGET_IDS.join("|") + "|all>"); show(agents.install(id, aOpts)); return; }
+      if (sub === "remove" || sub === "uninstall") { const id = opts._[1] || (opts.all ? "all" : null); if (!id) fail("agents remove <name|all>"); show(agents.remove(id, aOpts)); return; }
+      if (sub === "mcp") {
+        const client = opts._[1] || "json";
+        if (opts.write) { const r = agents.mcpWrite(client, aOpts); process.stdout.write(r.action + " → " + r.file + "\n"); return; }
+        const c = agents.mcpConfig(client);
+        process.stdout.write("# " + c.file + "\n" + c.config + "\n");
+        return;
+      }
+      fail("agents: unknown subcommand " + sub + " (list | install | remove | mcp | md)");
+    } catch (e) { fail(e.message); }
     return;
   }
 

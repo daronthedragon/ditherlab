@@ -37,7 +37,11 @@ the user says "stop ascii-art" or "normal mode".
 
 `ditherlab --help`. Not on PATH? `node <clone>/bin/ditherlab.js`, or clone
 https://github.com/daronthedragon/ditherlab (zero deps, Node 18+, `npm link`).
-MCP instead of shell: `claude mcp add ditherlab -- node <clone>/src/mcp.js`
+MCP instead of shell: `ditherlab agents mcp <client>` prints the config for
+any MCP client (cursor, windsurf, cline, roo, vscode, zed, gemini, codex,
+claude — for Claude: `claude mcp add ditherlab -- node <clone>/src/mcp.js`);
+`ditherlab agents install <name|all>` writes these instructions where other
+agents read them (AGENTS.md, .cursor/rules, .github/copilot-instructions.md, …)
 → tools `render_text_art render_3d draw_scene auto_tune banner figlet
 diagram table tree box lint_art gallery decode_art render_art_image
 dither_image list_themes save_theme info`, plus

@@ -6,7 +6,7 @@
 
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blueviolet)](package.json)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/tests-84%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-89%20passing-brightgreen)](#development)
 [![Showcase](https://img.shields.io/badge/showcase-every%20theme%20%26%20mode-ff8fc8)](https://daronthedragon.github.io/ditherlab/web/showcase.html)
 [![Live](https://img.shields.io/badge/web%20UI-live-7ee0b4)](https://daronthedragon.github.io/ditherlab/web/)
 [![MCP](https://img.shields.io/badge/MCP-server-8a7bff)](#agents-cli-mcp-skill-themes)
@@ -369,13 +369,27 @@ Round-tripping is tested: encode → decode → encode reproduces the identical 
 
 <sub>`ditherlab text "DITH"` — 5×7 bitmap font, A–Z 0–9 punctuation, three output styles. Full-name banner in [examples/banner.txt](examples/banner.txt).</sub>
 
-## Agents: CLI, MCP, skill, themes
+## Agents: any of them
 
-Three ways in, one core:
+ditherlab is built to be driven by agents — **any** agent, not one vendor's. Three ways in, one core:
 
 - **CLI** — everything above; `--json` returns `{text, cols, rows, mode, command}`.
-- **MCP server** — `claude mcp add ditherlab -- node /path/to/ditherlab/src/mcp.js` (or any MCP client). 20 tools: `render_text_art`, `render_3d` (primitives, CSG scenes, extruded text), `draw_scene`, `auto_tune`, `score_art`, `banner`, `gallery`, `figlet`, `diagram` (Mermaid → text), `table`, `tree`, `box`, `lint_art` (check/fix/convert pasted art), `decode_art` (returns the image inline), `render_art_image`, `dither_image`, `list_themes`, `save_theme`, `info` — and resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`, `ditherlab://skill`. Zero-dependency JSON-RPC over stdio.
-- **Skill** — `skill/SKILL.md` + `skill/references/` teach an agent *when* to use the tool, *how* to pick mode/width per medium, how to compute 3D and geometry into pixels before encoding, and how to hand-draw with measured technique when a diagram is the right answer:
+- **MCP server** — standard MCP over stdio, so every MCP client works: Cursor, Windsurf, Cline, Roo, VS Code / Copilot agent mode, Zed, Gemini CLI, Codex, Claude, …. `ditherlab agents mcp <client>` prints the exact config for each (and `--write` merges it into `.cursor/mcp.json` / `.vscode/mcp.json` / `.roo/mcp.json` safely); `ditherlab agents mcp claude` prints the `claude mcp add` one-liner. 20 tools: `render_text_art`, `render_3d` (primitives, CSG scenes, extruded text), `draw_scene`, `auto_tune`, `score_art`, `banner`, `gallery`, `figlet`, `diagram` (Mermaid → text), `table`, `tree`, `box`, `lint_art` (check/fix/convert pasted art), `decode_art` (returns the image inline), `render_art_image`, `dither_image`, `list_themes`, `save_theme`, `info` — and resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`, `ditherlab://skill`. Zero-dependency JSON-RPC over stdio.
+- **Instructions, installed where your agent actually reads them** — one command:
+
+  ```
+  ditherlab agents                      # status: which agents are wired, project + global
+  ditherlab agents install all          # this project: AGENTS.md section, .cursor/rules/*.mdc,
+                                        # .windsurf/rules/, .clinerules/, .roo/rules/,
+                                        # .github/copilot-instructions.md, GEMINI.md, .rules (Zed),
+                                        # .claude/skills/ascii-art/ — pick one instead of "all" any time
+  ditherlab agents install agentsmd --global    # ~/.codex/AGENTS.md (Codex); gemini/claude have --global too
+  ditherlab agents md                   # print the document itself, pipe it anywhere else
+  ```
+
+  Shared files (`AGENTS.md`, `GEMINI.md`, `copilot-instructions.md`, `.rules`) are edited only inside a `<!-- ditherlab:start/end -->` marked section — installs are idempotent, re-runs update in place, `agents remove` gives you your file back untouched. The document is generated from one source (a when→command table, the rules, pointers to the deep references), so every agent reads the same, current instructions. Agents that follow the [AGENTS.md](https://agents.md) convention (Codex, Jules, Amp, opencode, Cursor, …) are covered by the `agentsmd` target alone.
+
+- **Skill (the deep version)** — `skill/SKILL.md` + `skill/references/` teach an agent *when* to use the tool, *how* to pick mode/width per medium, how to compute 3D and geometry into pixels before encoding, and how to hand-draw with measured technique when a diagram is the right answer:
   - `references/ascii-fundamentals.md` — the 1:2 cell, measured glyph densities, stroke vocabulary, Unicode families, medium limits
   - `references/3d-and-shading.md` — `ditherlab 3d`, the ten-line PGM compute-first method, isometric/perspective, shading order, materials
   - `references/freehand.md` — grid passes, block letters, frames, tiny icons, diagrams, a failure table
@@ -383,7 +397,7 @@ Three ways in, one core:
   - `gallery.json` — 37 exemplars with notes, 7 of them generated by the tool with their commands recorded (`ditherlab gallery cat`), `scenes/` — five worked scene files
   - `themes.json` — 18 themes: readme terminal terminal-hd photo-hd sketch retro-gb pico8 newsprint blueprint 1bit-mac amber 3d-wire nfo matrix cyberpunk vaporwave noir print
 
-  Install: `cp -r ditherlab/skill ~/.claude/skills/ascii-art`.
+  Install: `ditherlab agents install claude --global` (or `cp -r ditherlab/skill ~/.claude/skills/ascii-art`).
 
 **Themes** are how you configure the agent's approach and how it learns. A theme bundles tool settings with freehand guidance (ramp, strokes, rules) and a `use_when`:
 
@@ -409,7 +423,7 @@ The skill ships with an eval (`skill/eval.json`, runnable with [skillsmith](http
 npm test
 ```
 
-84 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
+89 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
 conservation, Bayer and blue-noise matrix properties, Hilbert coverage,
 palette purity, auto-palette bounds), exact braille / quadrant / sextant and
 PNG round-trips, ANSI encode/decode fidelity, HTML/SVG export, GIF LZW verified
@@ -419,7 +433,7 @@ library and matcher, auto-levels and local contrast, the 8×16 atlas and mono
 banners, 3D renderer geometry and CSG, scene DSL parsing
 and placement, distance fields, tuner ordering, glyph atlases, gallery
 integrity, shape-mode behaviour, theme resolution, the MCP handler and
-resources, hand-built BMP fixtures, the GIF decoder (own frames exact, hand-built disposal/transparency/interlace fixtures), the sixel encoder against its decoder, kitty/iTerm2 framing and terminal detection, CP437 and SAUCE handling, wide-character widths, the FIGlet engine against 90 pyfiglet golden renders (plus parser edge cases: code-tagged glyphs, RTL, zipped fonts, layout fallbacks), diagram layout invariants (no overlapping boxes, every label placed, arrowheads present, zero unconnected junctions across 6 graphs × 4 directions × 5 styles), tables/trees/boxes, the art linter (detects, fixes idempotently, converts), linear-light + OKLab dithering (measured densities), procedural box-drawing rasterization, CLI end-to-end. Unit tests run on Ubuntu and Windows in CI.
+resources, hand-built BMP fixtures, the GIF decoder (own frames exact, hand-built disposal/transparency/interlace fixtures), the sixel encoder against its decoder, kitty/iTerm2 framing and terminal detection, CP437 and SAUCE handling, wide-character widths, the FIGlet engine against 90 pyfiglet golden renders (plus parser edge cases: code-tagged glyphs, RTL, zipped fonts, layout fallbacks), diagram layout invariants (no overlapping boxes, every label placed, arrowheads present, zero unconnected junctions across 6 graphs × 4 directions × 5 styles), tables/trees/boxes, the art linter (detects, fixes idempotently, converts), linear-light + OKLab dithering (measured densities), procedural box-drawing rasterization, the agents installer (every target, idempotence, marked-section round-trips, isolated-home globals, MCP config merging), CLI end-to-end. Unit tests run on Ubuntu and Windows in CI.
 `web/qa.html` drives every control of the UI in a real browser; `tools/qa.js`
 runs it unattended over the DevTools protocol (Node's built-in WebSocket, no
 dependencies) against headless Chrome/Edge and fails on any error — CI runs it

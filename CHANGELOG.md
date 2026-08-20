@@ -3,6 +3,25 @@
 All notable changes. Versions are tags on `main`; every entry was verified by
 `node --test`, the browser QA, and (from 0.7) `tools/packcheck.js` in CI.
 
+## 0.10.0
+- **Any agent, not one vendor**: `ditherlab agents` wires the tool into whatever
+  agent you use. `agents install <name|all>` writes a generated instructions
+  document where each agent reads it — `AGENTS.md` (Codex, Jules, Amp, opencode,
+  Cursor, … — the agents.md convention), `.cursor/rules/ditherlab.mdc`,
+  `.windsurf/rules/`, `.clinerules/`, `.roo/rules/`,
+  `.github/copilot-instructions.md`, `GEMINI.md`, `.rules` (Zed), and the full
+  skill (SKILL.md + references + themes/gallery) for Claude Code; `--global`
+  for per-user locations (`~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`,
+  `~/.claude/skills/`). Shared files are edited only inside a marked section:
+  idempotent installs, clean `agents remove`, user content untouched.
+- `agents mcp <client>` prints ready-made MCP config for cursor, windsurf,
+  cline, roo, vscode, zed, gemini, codex (TOML), claude (the add command), or
+  generic JSON; `--write` safely merges into project files (`.cursor/mcp.json`,
+  `.vscode/mcp.json`, `.roo/mcp.json`) without clobbering other servers, and
+  refuses non-JSON or non-project targets with the exact block to paste.
+- `agents md` prints the document; `agents` alone shows an install status table.
+  89 tests.
+
 ## 0.9.0
 - **FIGlet engine** (`figlet`, `text --font slant`): full .flf parser (code-tagged
   glyphs, zipped fonts, RTL) and renderer with all smushing rule classes, kerning,
