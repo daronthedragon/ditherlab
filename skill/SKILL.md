@@ -10,8 +10,9 @@ description: >
   image, video, or webcam to text, an animated text GIF, identifying or
   decoding pasted art, or "make it look like <style>" — even if they only
   say "draw X in the terminal" or "make it look retro". Also use for
-  flowcharts, pipelines, and architecture diagrams in text (Mermaid in, box
-  drawing out), box-drawing tables, directory/outline trees, boxed notes,
+  flowcharts, sequence diagrams, state machines, timelines, mindmaps, and
+  architecture diagrams in text (Mermaid in, box drawing out), bar/column/
+  spark charts from data, box-drawing tables, directory/outline trees, boxed notes,
   FIGlet banners, and for checking or repairing any hand-drawn text art
   (`ditherlab lint`). Stays active across turns once triggered. Do NOT use
   for box-drawing UI mockups of whole screens — draw those by hand
@@ -114,14 +115,17 @@ Run every time, in order. Stop at the first step that resolves the task.
    keys cycle mode/width/algorithm/tone/palette/theme live; `e` prints the
    equivalent command, `q` quits and prints it. `ditherlab side a.txt b.txt
    --titles "before|after"` joins two arts for comparison.
-11. **Flowchart, pipeline, state machine, architecture sketch**: write it
-    as Mermaid (`graph TD` / `LR`, `A[Start] --> B{Ok?}`, `B -->|yes| C`,
-    shapes `[]` `()` `{}` `([])` `(( ))`, `-.->` `==>` `<-->`, `&`
-    fan-out) or as plain `a -> b: label` lines, then `ditherlab diagram
-    flow.mmd [--style rounded|double|heavy|ascii] [--dir LR]`. The layout
-    is layered with orthogonal edges, proper junctions, arrowheads, labels,
-    and loops; `--style ascii` when the destination font is unknown. Never
-    hand-route arrows for more than three boxes (references/diagrams.md).
+11. **Any diagram — flowchart, sequence, state machine, timeline, mindmap,
+    architecture**: write it as Mermaid and `ditherlab diagram d.mmd` — the
+    kind is auto-detected (`graph TD`, `sequenceDiagram` with notes /
+    loop / alt / activations / autonumber, `stateDiagram-v2` with `[*]`,
+    `timeline`, `mindmap`), or plain `a -> b: label` lines. `subgraph …
+    end` draws labeled containers. Styles: `rounded double heavy ascii`
+    + `shadow` (▒ depth) + `sketch` (hand-drawn) + `--color` (per-node
+    ANSI, terminals only). Bar/column/spark charts from data: `ditherlab
+    chart data.csv [--dir TB|--spark|--sorted]` — exact eighth-block
+    proportions. Never hand-route arrows for more than three boxes and
+    never eyeball bar lengths (references/diagrams.md).
 12. **Table, tree, boxed note**: `ditherlab table data.csv|t.md|data.json
     [--style rounded|double|markdown|minimal]` (numbers right-align, wide
     characters are measured, `--max-width` wraps cells); `ditherlab tree

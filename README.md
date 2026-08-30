@@ -6,7 +6,7 @@
 
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blueviolet)](package.json)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/tests-96%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-103%20passing-brightgreen)](#development)
 [![Showcase](https://img.shields.io/badge/showcase-every%20theme%20%26%20mode-ff8fc8)](https://daronthedragon.github.io/ditherlab/web/showcase.html)
 [![Live](https://img.shields.io/badge/web%20UI-live-7ee0b4)](https://daronthedragon.github.io/ditherlab/web/)
 [![MCP](https://img.shields.io/badge/MCP-server-8a7bff)](#agents-cli-mcp-skill-themes)
@@ -164,7 +164,8 @@ PNG, **JPEG (baseline + progressive, EXIF-rotated)**, **GIF (every frame: dispos
 | `ditherlab undither <img> -o out.png` | blur a dithered image back into the tones that produced it (`--radius`) |
 | `ditherlab text "MSG"` | banner: 5×7 bitmap by default, `--font mono` for real 8×16 glyphs with lowercase (`--style block\|shadow\|half\|braille\|quadrant`, `--scale N`), `--font slant` for FIGlet |
 | `ditherlab figlet "MSG"` | **real FIGlet**: 15 classic fonts bundled (standard, slant, small, big, banner, shadow, script, mini, block, lean, digital, bubble…), full smushing — output matches figlet; `-f any.flf` loads more, `--list`, `--width`, `--center` |
-| `ditherlab diagram <src>` | **flowchart → text**: Mermaid subset (`graph TD; A[Start] --> B{Ok?}; B -->\|yes\| C`) or `a -> b: label` lines — layered layout, orthogonal box-drawing edges with correct junctions, loops, labels; `--style rounded\|double\|heavy\|ascii`, `--dir LR`, `-o flow.png` |
+| `ditherlab diagram <src>` | **diagrams → text, auto-detected**: flowcharts (`graph TD`, `subgraph…end` drawn as labeled containers), **sequence diagrams** (`A->>B: msg`, notes, loop/alt, activations, autonumber), **state diagrams** (`[*]`), **timelines**, **mindmaps** — layered layout, correct junctions; `--style rounded\|double\|heavy\|ascii\|shadow\|sketch`, `--color` (ANSI per node), `-o out.png` |
+| `ditherlab chart <src>` | bar charts from CSV/markdown/JSON with sub-cell block precision (`▏▎▍▌▋▊▉█`); `--dir TB` columns, `--spark` one-liner, `--sorted` |
 | `ditherlab table <src>` | box-drawing table from markdown / CSV / TSV / JSON; numbers right-align, CJK/emoji measured, `--max-width` wraps; `--style markdown\|minimal` too |
 | `ditherlab tree <src>` | `├──` tree from indented text, JSON, or a directory (`--depth`) |
 | `ditherlab box "text"` | boxed note: `--title --style --align --shape rect\|round\|stadium\|diamond` |
@@ -211,9 +212,61 @@ Text art is a fallback; many terminals display real images. `ditherlab term` ask
 
 Classic ANSI art from the BBS era (`.ans` / `.nfo`) is CP437, not UTF-8: `decode`, `render`, `score` and `side` read it transparently (SAUCE trailer stripped), so `ditherlab render old.ans -o old.png` gives you a faithful picture of a 1994 file. Wide characters (CJK, emoji) are measured correctly in `frame` and `side`.
 
-## Structured text: flowcharts, tables, trees, banners
+## Structured text: five diagram kinds, charts, tables, trees, banners
 
-Hand-aligning arrows is where text art goes to die. `diagram` takes the Mermaid flowchart syntax you already write (or bare `a -> b: label` lines) and lays it out: longest-path layering, barycenter crossing reduction, orthogonal edges on tracks with real `├ ┬ ┼` junctions, arrowheads, dotted/thick variants, loop-backs beside the main port. `--style ascii` keeps it to `+-|` for mails and unknown fonts, and `lint --unicode` upgrades such art back to box-drawing. Junction correctness is tested: every rendered chart must pass the linter with zero connectivity warnings.
+Hand-aligning arrows is where text art goes to die. `diagram` takes the Mermaid you already write and auto-detects the kind: **flowcharts** (longest-path layering, barycenter crossing reduction, orthogonal edges on tracks with real `├ ┬ ┼` junctions, loop-backs beside the port, `subgraph … end` drawn as labeled dashed containers kept disjoint by a layer-compaction pass), **sequence diagrams** (lifelines, solid/dashed/async/lost arrows, self-messages, ┃ activation bars, notes, loop/alt/opt/par frames, autonumber), **state diagrams** (`[*]` → ● / ◉), **timelines**, and **mindmaps** (a mirrored horizontal tree — the left side is built leftward, never string-reversed). `--style ascii` keeps everything to `+-|`; `shadow` adds ▒ drop shadows only into empty cells; `sketch` is a seeded hand-drawn look; `--color` assigns each node a golden-angle ANSI color — tested to strip back byte-identical to the plain render. Junction correctness is tested: every rendered chart must pass the linter with zero connectivity warnings.
+
+```
+  ┌───────┐          ┌─────────┐
+  │ User  │          │ Server  │
+  └───────┘          └─────────┘
+      │                   │
+      │  1. POST /login   │
+      │──────────────────▶│
+      │                   │
+      │  2. 200 + token   ┃
+      │◀╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┃
+      │                   ┃
+      │┌────────────────┐ │
+      ││ session starts │ │
+      │└────────────────┘ │
+      │                   │
+      │                   │
+```
+
+<sub>`ditherlab diagram seq.mmd` — a Mermaid sequence diagram: activation bar, dashed reply, a note. Real output.</sub>
+
+```
+
+┌╌ API layer ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┐ ┌╌ Storage ╌┐
+┆                   ┌──────┐ ┆ ┆ ┌────┐    ┆
+┆             ┌────▶│ Auth │─┼─┼▶│ DB │    ┆
+┆ ┌─────────┐ │     └──────┘ ┆ ┆ └────┘    ┆
+┆ │ Gateway │─┤              ┆ ┆           ┆
+┆ └─────────┘ │              ┆ ┆ ┌───────┐ ┆
+└╌╌╌╌╌╌╌╌╌╌╌╌╌┴──────────────┴─┼▶│ Cache │ ┆
+                               ┆ └───────┘ ┆
+                               └╌╌╌╌╌╌╌╌╌╌╌┘
+```
+
+<sub>`ditherlab diagram arch.mmd` — `subgraph` containers, drawn disjoint and lint-clean.</sub>
+
+```
+ flowchart ─┬ Diagrams ─╮           ╭─ Art ┬─ braille
+  sequence ─╯          ├─(ditherlab)─┤     ╰─ symbols
+                Agents ─╯           ╰─ Motion ── cameras
+```
+
+<sub>`ditherlab mindmap map.txt` — branches alternate sides around the root.</sub>
+
+`chart` turns CSV / markdown / JSON into bars with sub-cell precision — each bar ends in the exact eighth-block (`▏▎▍▌▋▊▉`), so a 51/62 ratio is honest to within one character cell; `--dir TB` gives columns (`▁▂▃▄▅▆▇█`), `--spark` a one-line sparkline:
+
+```
+JS     ▕███████████████████████████████████ 62
+Python ▕████████████████████████████▊       51
+Rust   ▕███████▍                            13
+Go     ▕██████▎                             11
+```
 
 ```
             ╭──────╮
@@ -437,7 +490,7 @@ The skill ships with an eval (`skill/eval.json`, runnable with [skillsmith](http
 npm test
 ```
 
-96 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
+103 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
 conservation, Bayer and blue-noise matrix properties, Hilbert coverage,
 palette purity, auto-palette bounds), exact braille / quadrant / sextant and
 PNG round-trips, ANSI encode/decode fidelity, HTML/SVG export, GIF LZW verified

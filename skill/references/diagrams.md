@@ -1,14 +1,21 @@
-# Diagrams, tables, trees, boxes, banners, lint
+# Diagrams: flowcharts, sequence, state, timeline, mindmap, charts — and tables, trees, boxes, banners, lint
 
 Structured text is where hand-typing fails most often: one misaligned arrow
 and the chart lies. ditherlab lays charts out, routes edges with real
 junctions, measures wide characters, and checks the result. Describe the
 structure; let the tool draw it.
 
-## 1. Flowcharts: `ditherlab diagram`
+## 1. One command, five kinds: `ditherlab diagram`
 
-Input is a Mermaid flowchart subset — the syntax you already know — or plain
-`a -> b` lines. Output is text with box-drawing (or pure ASCII) lines.
+The input's Mermaid header picks the renderer automatically: `graph`/`flowchart`
+(or bare `a -> b` lines), `sequenceDiagram`, `stateDiagram-v2`, `timeline`,
+`mindmap`. `gantt` is refused with a clear message. Styles everywhere:
+`single rounded double heavy ascii` plus two unique ones — `shadow` (▒ drop
+shadows, painted only into empty cells) and `sketch` (seeded hand-drawn ASCII
+wobble) — and `--color` gives every node its own ANSI color (terminals only;
+stripping the escapes reproduces the plain render exactly).
+
+### Flowcharts
 
 ```
 graph TD                      %% TB (default) | LR | BT | RL
@@ -47,12 +54,70 @@ How it draws (so you can predict and steer it):
 
 Steering: swap `TB`/`LR` when the chart is too wide or too tall (LR for
 pipelines, TB for decisions); use short labels (`<br>` breaks a label into
-lines); split > 12-node graphs into two charts. Self-loops (`A --> A`) and
-`subgraph` groups are accepted but not drawn as such — say so if it matters.
+lines); split > 12-node graphs into two charts. Self-loops (`A --> A`) are
+accepted but not drawn — say so if it matters.
 
-Never hand-route arrows for more than three boxes: the tool's junctions are
-correct by construction; hand-drawn ones rarely are (`ditherlab lint` will
-show you).
+`subgraph id [Title] … end` draws labeled dashed containers around members —
+a layer-compaction pass keeps each group contiguous so containers stay
+disjoint. Use them for architecture diagrams (API layer / storage / clients).
+
+### Sequence diagrams
+
+```
+sequenceDiagram
+  autonumber                    %% 1. 2. 3. on messages
+  participant U as User
+  actor S as Server             %% ☺ marker
+  U->>S: POST /login            %% ->> solid ▶, --> dashed, -> open, -x lost ✕, -) async »
+  activate S                    %% ┃ activation bar (or +/- suffix on the arrow)
+  S-->>U: 200 + token
+  deactivate S
+  U->>U: store token            %% self message loops beside the lifeline
+  Note over U,S: session starts %% also: Note left of / right of
+  loop poll                     %% loop/opt/alt+else/par+and frames, labeled
+    U-)S: GET /events
+  end
+```
+
+Column spacing adapts to the longest label between each pair of lifelines.
+
+### State diagrams
+
+`stateDiagram-v2` with `[*] --> A` (● start), `A --> [*]` (◉ end),
+`A --> B: label`, `state "long name" as s1`. Rendered through the flowchart
+engine, so loops and labels behave identically.
+
+### Timelines and mindmaps
+
+```
+timeline                        mindmap
+  title History                   root((center))
+  2021 : founded                    Branch A
+  2022 : seed : hire                  leaf
+  2023 : launch                     Branch B
+```
+
+Timeline: a ● spine with events beside it. Mindmap: a mirrored horizontal
+tree — branches alternate sides around the root; the left side is laid out
+leftward (text is never string-reversed). `ditherlab seq|timeline|mindmap`
+also exist as direct subcommands.
+
+### Charts: `ditherlab chart`
+
+```
+ditherlab chart data.csv              # horizontal bars, exact eighth-block ends ▏▎▍▌▋▊▉█
+ditherlab chart data.csv --dir TB     # columns (▁▂▃▄▅▆▇█), --height n
+ditherlab chart data.csv --spark      # one-line sparkline
+ditherlab chart data.csv --sorted     # biggest bar first
+```
+
+CSV / markdown table / JSON in; the label column and the numeric column are
+found automatically. Bars are precise: a 51-vs-62 pair differs by the true
+ratio to within one character cell — never eyeball bar lengths by hand.
+
+Never hand-route arrows for more than three boxes, and never type a bar
+chart: the tool's junctions and proportions are correct by construction;
+hand-drawn ones rarely are (`ditherlab lint` will show you).
 
 ## 2. Tables: `ditherlab table`
 

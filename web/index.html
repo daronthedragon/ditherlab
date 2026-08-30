@@ -318,6 +318,11 @@
     <div class="toolbar">
       <label class="inline">kind <select id="dgKind">
         <option value="flow">flowchart (Mermaid / a -> b)</option>
+        <option value="sequence">sequence (A->>B: msg)</option>
+        <option value="state">state ([*] --> Idle)</option>
+        <option value="timeline">timeline</option>
+        <option value="mindmap">mindmap</option>
+        <option value="chart">chart (bars from CSV)</option>
         <option value="table">table (markdown / CSV / JSON)</option>
         <option value="tree">tree (indented / JSON)</option>
         <option value="box">box (text)</option>
@@ -399,6 +404,7 @@
 <script src="../src/figfonts.js"></script>
 <script src="../src/diagram.js"></script>
 <script src="../src/lint.js"></script>
+<script src="../src/textviz.js"></script>
 <script src="../src/fx.js"></script>
 <script src="app.js"></script>
 </body>

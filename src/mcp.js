@@ -18,6 +18,7 @@ Figlet.registerAll(require("./figfonts.js"));
 const Diagram = require("./diagram.js");
 const Lint = require("./lint.js");
 const Fx = require("./fx.js");
+const TextViz = require("./textviz.js");
 const Gif = require("./gif.js");
 const GALLERY = path.join(__dirname, "..", "skill", "gallery.json");
 const REFS = path.join(__dirname, "..", "skill", "references");
@@ -107,8 +108,13 @@ const TOOLS = [
   },
   {
     name: "diagram",
-    description: "Flowchart → text art. Input is Mermaid flowchart syntax (graph TD / LR; A[Start] --> B{Decide?}; B -->|yes| C; shapes [] () {} ([]) (( )); -.-> ==> <-->; & fan-out) or plain lines 'a -> b: label'. Layered layout, orthogonal edges with proper box-drawing junctions, loops, labels. Use instead of hand-drawing flowcharts.",
-    inputSchema: { type: "object", required: ["source"], properties: { source: { type: "string" }, style: { type: "string", enum: ["single", "rounded", "double", "heavy", "ascii"], description: "ascii = +-| only (safest everywhere)." }, direction: { type: "string", enum: ["TB", "LR", "BT", "RL"], description: "Overrides the graph's own direction." } } },
+    description: "Diagrams → text art, auto-detected from Mermaid: flowcharts (graph TD/LR; A[Start] --> B{Decide?}; shapes; -.-> ==> <-->; & fan-out; subgraph…end drawn as labeled containers) or plain 'a -> b: label' lines; sequence diagrams (sequenceDiagram; A->>B: msg; -->>; -x; -); notes; loop/alt/opt/par; activate; autonumber); state diagrams (stateDiagram-v2, [*]); timeline; mindmap (mirrored horizontal tree). Layered layout, correct box-drawing junctions. Use instead of hand-drawing any of these.",
+    inputSchema: { type: "object", required: ["source"], properties: { source: { type: "string" }, style: { type: "string", enum: ["single", "rounded", "double", "heavy", "ascii", "shadow", "sketch"], description: "ascii = +-| only (safest everywhere); shadow = ▒ drop shadows; sketch = hand-drawn look." }, direction: { type: "string", enum: ["TB", "LR", "BT", "RL"], description: "Flowcharts: overrides the graph's own direction." }, color: { type: "boolean", description: "ANSI per-node colors (terminals only)." } } },
+  },
+  {
+    name: "chart",
+    description: "Bar chart as text from CSV / markdown table / JSON: horizontal bars with sub-cell block precision (▏▎▍▌▋▊▉█), column charts (dir=TB), or a one-line sparkline. Labels and numeric column are found automatically.",
+    inputSchema: { type: "object", required: ["data"], properties: { data: { type: "string" }, dir: { type: "string", enum: ["LR", "TB"] }, spark: { type: "boolean" }, sorted: { type: "boolean" }, width: { type: "integer" }, height: { type: "integer" } } },
   },
   {
     name: "table",
@@ -302,7 +308,15 @@ function call(name, a) {
       else font = Figlet.font(a.font || "standard");
       return [text(finish(Figlet.render(a.text, font, { width: a.width || 0, justify: a.justify || "left" }), a))];
     }
-    case "diagram": return [text(Diagram.render(a.source, { style: a.style || "single", direction: a.direction }))];
+    case "diagram": {
+      const kind = TextViz.detect(a.source);
+      if (kind === "sequence") return [text(TextViz.renderSeq(a.source, { style: a.style }))];
+      if (kind === "timeline") return [text(TextViz.renderTimeline(a.source, { style: a.style }))];
+      if (kind === "mindmap") return [text(TextViz.renderMindmap(a.source, { style: a.style }))];
+      if (kind && kind.startsWith("unsupported")) throw new Error(kind.split(":")[1] + " is not supported yet");
+      return [text(Diagram.render(a.source, { style: a.style || "single", direction: a.direction, color: !!a.color }))];
+    }
+    case "chart": return [text(TextViz.chart(a.data, { dir: a.dir, spark: !!a.spark, sorted: !!a.sorted, width: a.width, height: a.height }))];
     case "table": return [text(Diagram.table(a.data, { style: a.style || "single", header: a.header, align: a.align, maxWidth: a.max_width, title: a.title }))];
     case "tree": {
       let input = a.data;
@@ -418,7 +432,7 @@ function handle(req) {
       protocolVersion: (params && params.protocolVersion) || "2024-11-05",
       capabilities: { tools: {}, resources: {}, prompts: {} },
       serverInfo: { name: "ditherlab", version: VERSION },
-      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; score_art to check an attempt; draw_scene to build a subject from geometry; use mode 'symbols' for the highest-fidelity terminal output; render_3d (primitives, CSG scenes, extruded text) for 3D; banner/figlet for text headers; animate_art for cinematic motion (camera moves, reveals, glitch/particles) as GIF/cast; diagram for flowcharts (Mermaid in, box-drawing out), table/tree/box for structured text, lint_art before shipping anything hand-drawn; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
+      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; score_art to check an attempt; draw_scene to build a subject from geometry; use mode 'symbols' for the highest-fidelity terminal output; render_3d (primitives, CSG scenes, extruded text) for 3D; banner/figlet for text headers; animate_art for cinematic motion (camera moves, reveals, glitch/particles) as GIF/cast; diagram for flowcharts/sequence/state/timeline/mindmaps (Mermaid in, box-drawing out; subgraph containers; shadow/sketch/color styles), chart for bar/column/spark charts, table/tree/box for structured text, lint_art before shipping anything hand-drawn; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
     });
   }
   if (method === "notifications/initialized" || (method && method.startsWith("notifications/"))) return;

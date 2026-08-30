@@ -17,6 +17,7 @@ Figlet.registerAll(require("../src/figfonts.js"));
 const Diagram = require("../src/diagram.js");
 const Lint = require("../src/lint.js");
 const Fx = require("../src/fx.js");
+const TextViz = require("../src/textviz.js");
 
 const HELP = `ditherlab — dithering & ASCII art, both directions
 
@@ -39,8 +40,14 @@ Usage:
   ditherlab undither <image> -o out.png  blur a dithered image back into tones
   ditherlab text "MESSAGE" [options]     banner text (5x7 bitmap; --font mono for real lowercase letters; --font slant = FIGlet)
   ditherlab figlet "MESSAGE" [-f font]   FIGlet banner: ${Figlet.names().join(' ')} or --font path.flf; --list; --width n --center
-  ditherlab diagram <file|text|->        flowchart from Mermaid (graph TD; A[Start] --> B{Ok?}) or "a -> b: label" lines
-                                         --style single|rounded|double|heavy|ascii  --dir TB|LR|BT|RL  -o out.png renders it
+  ditherlab diagram <file|text|->        flowchart / sequence / state / timeline / mindmap from Mermaid, auto-detected:
+                                         graph TD, sequenceDiagram (A->>B: msg, notes, loop/alt, activate),
+                                         stateDiagram-v2 ([*] start/end), timeline, mindmap — or "a -> b: label" lines
+                                         --style single|rounded|double|heavy|ascii|shadow|sketch  --dir TB|LR|BT|RL
+                                         --color (ANSI per-node colors)   subgraph … end draws labeled containers
+                                         -o out.png renders it; seq/mindmap/timeline also have their own subcommands
+  ditherlab chart <file|text|->          bar chart from CSV/markdown/JSON: horizontal bars (block eighths, precise),
+                                         --dir TB columns, --spark one-liner, --sorted, --color, --height n
   ditherlab table <file|text|->          box-drawing table from markdown | CSV/TSV | JSON; --style … | markdown | minimal
   ditherlab tree <dir|file|text|->       ├── tree from indented text, JSON, or a directory (--depth n)
   ditherlab box "text"                   text in a box: --style --title --padding --align --shape rect|round|stadium|diamond
@@ -137,8 +144,8 @@ function fail(msg) {
 function parseArgs(argv) {
   const opts = { _: [] };
   const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help", f: "font" };
-  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip", "linear", "oklab", "list", "center", "right", "fix", "pad", "junctions", "strict", "ascii", "unicode", "no-header", "rules", "no-title", "global", "write", "all", "crt", "spin-3d"]);
-  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate", "tabs", "max-width", "padding", "margin", "intensity"]);
+  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip", "linear", "oklab", "list", "center", "right", "fix", "pad", "junctions", "strict", "ascii", "unicode", "no-header", "rules", "no-title", "global", "write", "all", "crt", "spin-3d", "spark", "sorted"]);
+  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate", "tabs", "max-width", "padding", "margin", "intensity", "height"]);
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
     if (a === "--") { opts._.push(...argv.slice(i + 1)); break; }
@@ -620,11 +627,25 @@ async function main() {
     emit(text, opts, { banner: msg, font: font.name });
     return;
   }
-  if (cmd === "diagram" || cmd === "flow" || cmd === "flowchart" || cmd === "mermaid") {
+  if (cmd === "diagram" || cmd === "flow" || cmd === "flowchart" || cmd === "mermaid" || cmd === "seq" || cmd === "sequence" || cmd === "timeline" || cmd === "mindmap") {
     const src = readTextArg(opts, "diagram");
+    const kind = cmd === "seq" || cmd === "sequence" ? "sequence" : cmd === "timeline" || cmd === "mindmap" ? cmd : TextViz.detect(src);
     let out;
-    try { out = Diagram.render(src, { style: opts.style || "single", direction: opts.dir || opts.direction, title: !opts["no-title"] }); } catch (e) { fail(e.message); }
-    emit(out, opts, { kind: "diagram" });
+    try {
+      if (kind && kind.startsWith("unsupported")) fail(kind.split(":")[1] + " diagrams are not supported yet (have: flowchart, sequence, state, timeline, mindmap)");
+      if (kind === "sequence") out = TextViz.renderSeq(src, { style: opts.style, color: opts.color });
+      else if (kind === "timeline") out = TextViz.renderTimeline(src, { style: opts.style });
+      else if (kind === "mindmap") out = TextViz.renderMindmap(src, { style: opts.style });
+      else out = Diagram.render(src, { style: opts.style || "single", direction: opts.dir || opts.direction, title: !opts["no-title"], color: opts.color });
+    } catch (e) { fail(e.message); }
+    emit(out, opts, { kind: kind || "diagram" });
+    return;
+  }
+  if (cmd === "chart") {
+    const src = readTextArg(opts, "chart");
+    let out;
+    try { out = TextViz.chart(src, { dir: opts.dir, spark: !!opts.spark, sorted: !!opts.sorted, width: opts.width, height: opts.height, style: opts.style, color: opts.color }); } catch (e) { fail(e.message); }
+    emit(out, opts, { kind: "chart" });
     return;
   }
   if (cmd === "table") {

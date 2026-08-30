@@ -47,7 +47,8 @@ the tool and paste its output verbatim. Command: \`${bin}\` (\`--help\` lists ev
 | Task | Command |
 | :-- | :-- |
 | Image / logo / screenshot → art | \`ditherlab auto photo.jpg --mode braille -w 70\` (searches settings, prints art + the command) or \`ditherlab symbols\\|braille\\|ascii\\|ansi photo.jpg -w 80\` |
-| Flowchart / pipeline / state machine | \`ditherlab diagram flow.mmd\` — Mermaid (\`graph TD; A[Start] --> B{Ok?}; B -->\\|yes\\| C\`) or \`a -> b: label\` lines; \`--style rounded\\|double\\|heavy\\|ascii\`, \`--dir LR\` |
+| Flowchart / sequence / state / timeline / mindmap | \`ditherlab diagram d.mmd\` — Mermaid auto-detected (graph TD, sequenceDiagram, stateDiagram-v2, timeline, mindmap; subgraph containers) or \`a -> b: label\` lines; \`--style rounded\\|double\\|heavy\\|ascii\\|shadow\\|sketch\`, \`--color\` |
+| Bar / column / spark chart | \`ditherlab chart data.csv\` (block-eighth precision; \`--dir TB\` columns, \`--spark\`, \`--sorted\`) |
 | Table | \`ditherlab table data.csv\` (markdown/CSV/TSV/JSON in; numbers right-align; \`--style markdown\` for GitHub) |
 | Tree / outline | \`ditherlab tree outline.txt\` (indented text, JSON, or a directory) |
 | Banner / header / logo text | \`ditherlab figlet "ship it" -f slant\` (15 real FIGlet fonts, \`--list\`) or \`ditherlab text "HI" --font mono\` |

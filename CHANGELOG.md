@@ -3,6 +3,26 @@
 All notable changes. Versions are tags on `main`; every entry was verified by
 `node --test`, the browser QA, and (from 0.7) `tools/packcheck.js` in CI.
 
+## 0.12.0
+- **Five diagram kinds, auto-detected** (`diagram`): sequence diagrams
+  (lifelines, solid/dashed/async/lost arrows, self-messages, activation bars,
+  notes, loop/alt/opt/par frames, autonumber), state diagrams (`[*]` → ●/◉,
+  edge labels), timelines, mindmaps (true mirrored horizontal tree — left side
+  built leftward, text never reversed), plus the flowchart engine.
+- **Flowchart upgrades**: `subgraph … end` drawn as labeled dashed containers,
+  kept disjoint by a layer-compaction pass; staggered edge-label placement so
+  two-way pairs keep both labels and both arrowheads (canvas now budgets label
+  room); state sugar; all lint-clean.
+- **Unique looks**: `--style shadow` (▒ drop shadows, only into empty cells —
+  stripped output stays byte-identical), `--style sketch` (seeded hand-drawn
+  ASCII wobble), `--color` (golden-angle ANSI per node, additive by test).
+- **`chart`**: horizontal bars with exact eighth-block ends (▏▎▍▌▋▊▉█),
+  `--dir TB` columns, `--spark` sparklines, `--sorted`; labels and the
+  numeric column found automatically in CSV/markdown/JSON.
+- MCP: `chart` tool + `diagram` auto-detects the new kinds (22 tools); web
+  Diagram tab gains sequence/state/timeline/mindmap/chart; showcase sections;
+  `seq`/`timeline`/`mindmap` subcommands. 103 tests.
+
 ## 0.11.0
 - **`ditherlab fx` — cinematic motion engine** (`src/fx.js`): camera moves as
   real time-varying crops (ken-burns, crash-zoom, dolly-in, pull-back, pan,

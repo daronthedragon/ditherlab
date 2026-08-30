@@ -49,7 +49,7 @@ function showcase(photoPath) {
   for (const ex of Object.keys(scene.EXAMPLES)) card("scene " + ex, "ditherlab draw --example " + ex + " --mode braille -w 60", codec.render(scene.draw(scene.EXAMPLES[ex]), { mode: "braille", width: 60 }));
   html += cards.splice(0).join("") + "</div>";
   // v0.9: structured text — flowcharts from Mermaid, tables, trees, boxes, FIGlet fonts
-  const Diagram = require("../src/diagram.js"), Figlet = require("../src/figlet.js");
+  const Diagram = require("../src/diagram.js"), Figlet = require("../src/figlet.js"), TextViz = require("../src/textviz.js");
   Figlet.registerAll(require("../src/figfonts.js"));
   html += "<h2>Diagrams, tables, trees, boxes (structured text)</h2><div class=\"grid\">";
   const flow = "graph TD\n  A[Start] --> B{Logged in?}\n  B -->|yes| C[Dashboard]\n  B -->|no| D[Login form]\n  D --> E[Submit]\n  E --> B\n  C --> F((Done))";
@@ -60,6 +60,15 @@ function showcase(photoPath) {
   card("table (markdown in)", "ditherlab table t.md --style rounded", Diagram.table("| Mode | px/char | Color |\n|---|---:|:-:|\n| braille | 8 | no |\n| symbols | 32 | fg+bg |\n| ansi | 2 | yes |", { style: "rounded" }));
   card("tree (indented in)", "ditherlab tree files.txt", Diagram.tree("ditherlab\n  src\n    core.js\n    diagram.js\n  web\n    app.js\n  skill\n    SKILL.md"));
   card("box", 'ditherlab box "…" --title note --style heavy --align center', Diagram.box("Text in a box.\nWidths are wide-char aware: 日本語", { title: "note", style: "heavy", align: "center" }));
+  card("sequence diagram", "ditherlab diagram seq.mmd", TextViz.renderSeq("sequenceDiagram\n autonumber\n participant U as User\n participant S as Server\n U->>S: POST /login\n activate S\n S-->>U: 200 + token\n deactivate S\n Note over U,S: session starts"));
+  card("state diagram", "ditherlab diagram states.mmd", Diagram.render("stateDiagram-v2\n [*] --> Idle\n Idle --> Running: start\n Running --> Idle: stop\n Running --> [*]"));
+  card("subgraph containers", "ditherlab diagram arch.mmd", Diagram.render("graph LR\n subgraph API [API layer]\n  A[Gateway] --> B[Auth]\n end\n subgraph Data [Storage]\n  C[(DB)]\n  E[Cache]\n end\n B --> C\n A --> E"));
+  card("shadow style", "ditherlab diagram flow.txt --style shadow", Diagram.render("a -> b: go\nb -> c", { style: "shadow" }));
+  card("sketch style", "ditherlab diagram flow.txt --style sketch", Diagram.render("a -> b: go\nb -> c\nc -> a", { style: "sketch" }));
+  card("timeline", "ditherlab timeline history.txt", TextViz.renderTimeline("timeline\n title ditherlab\n v0.1 : dithering core\n v0.9 : figlet : diagrams\n v0.11 : motion engine\n v0.12 : sequence, charts"));
+  card("mindmap", "ditherlab mindmap map.txt", TextViz.renderMindmap("mindmap\n root((ditherlab))\n  Art\n   braille\n   symbols\n  Diagrams\n   flowchart\n   sequence\n  Motion\n   cameras\n  Agents"));
+  card("bar chart", "ditherlab chart data.csv", TextViz.chart("lang,share\nJS,62\nPython,51\nRust,13\nGo,11", { width: 44 }));
+  card("column chart", "ditherlab chart data.csv --dir TB", TextViz.chart("a,4\nb,9\nc,2\nd,7\ne,5", { dir: "TB", height: 6 }));
   html += cards.splice(0).join("") + "</div>";
   html += "<h2>FIGlet fonts (" + Figlet.names().length + " bundled, full smushing)</h2><div class=\"grid\">";
   for (const n of Figlet.names()) card(n, 'ditherlab figlet "Hello" -f ' + n, Figlet.render("Hello", Figlet.font(n)));

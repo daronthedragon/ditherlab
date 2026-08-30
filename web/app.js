@@ -452,6 +452,11 @@
   // ------------------------------------------------ diagram / table / tree / box / lint
   const DG_EXAMPLES = {
     flow: "graph TD\n  A[Start] --> B{Logged in?}\n  B -->|yes| C[Dashboard]\n  B -->|no| D[Login form]\n  D --> E[Submit]\n  E --> B\n  C --> F((Done))",
+    sequence: "sequenceDiagram\n  autonumber\n  participant U as User\n  participant S as Server\n  U->>S: POST /login\n  activate S\n  S-->>U: 200 + token\n  deactivate S\n  Note over U,S: session starts\n  loop poll\n    U-)S: GET /events\n  end",
+    state: "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Running: start\n  Running --> Idle: stop\n  Running --> [*]",
+    timeline: "timeline\n  title ditherlab\n  v0.1 : dithering core\n  v0.9 : figlet : diagrams\n  v0.11 : motion engine\n  v0.12 : sequence, charts",
+    mindmap: "mindmap\n  root((ditherlab))\n    Art\n      braille\n      symbols\n    Diagrams\n      flowchart\n      sequence\n    Motion\n      cameras\n    Agents",
+    chart: "lang,share\nJS,62\nPython,51\nRust,13\nGo,11",
     table: "| Mode | Detail | Color |\n|---|---:|:-:|\n| braille | 8 px/char | no |\n| symbols | 32 px/char | fg+bg |\n| ansi | 2 px/char | yes |",
     tree: "ditherlab\n  src\n    core.js\n    artcodec.js\n    diagram.js\n  web\n    app.js\n  skill\n    SKILL.md",
     box: "Text in a box.\nEvery row measured\nwith wide-char widths: 日本語 ✓",
@@ -466,7 +471,12 @@
     $("dgAscii").style.display = kind === "lint" ? "" : "none";
     try {
       let out, info;
-      if (kind === "flow") { out = Diagram.render(src, { style: style === "markdown" || style === "minimal" ? "single" : style, direction: $("dgDir").value || undefined }); info = "<code>ditherlab diagram flow.txt --style " + style + ($("dgDir").value ? " --dir " + $("dgDir").value : "") + "</code> · Mermaid flowchart subset or <code>a -> b: label</code> lines"; }
+      const dstyle = style === "markdown" || style === "minimal" ? "single" : style;
+      if (kind === "flow" || kind === "state") { out = Diagram.render(src, { style: dstyle, direction: $("dgDir").value || undefined }); info = "<code>ditherlab diagram flow.txt --style " + style + ($("dgDir").value ? " --dir " + $("dgDir").value : "") + "</code> · Mermaid " + (kind === "state" ? "stateDiagram" : "flowchart") + " or <code>a -> b: label</code> lines · subgraph…end draws containers"; }
+      else if (kind === "sequence") { out = TextViz.renderSeq(src, { style: dstyle }); info = "<code>ditherlab diagram seq.mmd</code> · sequenceDiagram: messages, notes, loop/alt, activate, autonumber"; }
+      else if (kind === "timeline") { out = TextViz.renderTimeline(src, { style: dstyle }); info = "<code>ditherlab diagram timeline.txt</code>"; }
+      else if (kind === "mindmap") { out = TextViz.renderMindmap(src, { style: dstyle }); info = "<code>ditherlab mindmap map.txt</code> · mirrored horizontal tree"; }
+      else if (kind === "chart") { out = TextViz.chart(src, { width: 60 }); info = "<code>ditherlab chart data.csv</code> · --dir TB columns, --spark"; }
       else if (kind === "table") { out = Diagram.table(src, { style, title: $("dgTitle").value || undefined }); info = "<code>ditherlab table data.csv --style " + style + "</code> · markdown, CSV/TSV or JSON in"; }
       else if (kind === "tree") { out = Diagram.tree(src, { style: style === "markdown" || style === "minimal" ? "single" : style }); info = "<code>ditherlab tree list.txt</code> · indented text, JSON, or a directory on the CLI"; }
       else if (kind === "box") { out = Diagram.box(src, { style: style === "markdown" || style === "minimal" ? "single" : style, title: $("dgTitle").value || undefined }); info = "<code>ditherlab box \"…\" --style " + style + "</code>"; }

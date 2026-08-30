@@ -31,6 +31,8 @@ const Diagram = (() => {
     double:  { h: "═", v: "║", tl: "╔", tr: "╗", bl: "╚", br: "╝", lt: "╠", rt: "╣", tt: "╦", bt: "╩", x: "╬", au: "▲", ad: "▼", al: "◀", ar: "▶", dh: "╌", dv: "┆", hh: "━", hv: "┃", rtl: "╔", rtr: "╗", rbl: "╚", rbr: "╝" },
     heavy:   { h: "━", v: "┃", tl: "┏", tr: "┓", bl: "┗", br: "┛", lt: "┣", rt: "┫", tt: "┳", bt: "┻", x: "╋", au: "▲", ad: "▼", al: "◀", ar: "▶", dh: "╍", dv: "┇", hh: "━", hv: "┃", rtl: "┏", rtr: "┓", rbl: "┗", rbr: "┛" },
   };
+  STYLES.sketch = { h: "-", v: "|", tl: ".", tr: ".", bl: "'", br: "'", lt: "+", rt: "+", tt: "+", bt: "+", x: "+", au: "^", ad: "v", al: "<", ar: ">", dh: ".", dv: ":", hh: "=", hv: "|", rtl: ".", rtr: ".", rbl: "'", rbr: "'" };
+  STYLES.shadow = Object.assign({}, STYLES.single);
   const JUNCTION = { 1: "v", 4: "v", 5: "v", 2: "h", 8: "h", 10: "h", 6: "tl", 12: "tr", 3: "bl", 9: "br", 7: "lt", 13: "rt", 14: "tt", 11: "bt", 15: "x" };
   function styleOf(name) { return STYLES[name] || STYLES.single; }
 
@@ -42,9 +44,15 @@ const Diagram = (() => {
     this.bits = new Uint8Array(this.w * this.h);
     this.variant = new Uint8Array(this.w * this.h); // 0 solid, 1 dotted, 2 thick
     this.round = new Uint8Array(this.w * this.h);   // rounded corners allowed on this cell
+    this.colorIdx = new Uint8Array(this.w * this.h); // 0 = default, else palette[i-1]
+    this.palette = [];
+    this._color = 0;
   }
+  Canvas.prototype.setColor = function (ci) { this._color = ci | 0; };
+  Canvas.prototype.colorFor = function (rgb) { this.palette.push(rgb); return this.palette.length; };
   Canvas.prototype.inside = function (x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h; };
-  Canvas.prototype.put = function (x, y, ch) { if (this.inside(x, y)) this.chars[y * this.w + x] = ch; };
+  Canvas.prototype.put = function (x, y, ch) { if (this.inside(x, y)) { const k = y * this.w + x; this.chars[k] = ch; if (this._color) this.colorIdx[k] = this._color; } };
+  Canvas.prototype.putIfEmpty = function (x, y, ch) { if (!this.inside(x, y)) return; const k = y * this.w + x; if (this.chars[k] == null && !this.bits[k]) { this.chars[k] = ch; if (this._color) this.colorIdx[k] = this._color; } };
   Canvas.prototype.text = function (x, y, s) {
     let cx = x;
     for (const ch of String(s)) {
@@ -65,6 +73,7 @@ const Diagram = (() => {
     const k = y * this.w + x;
     if (this.bits[k] && this.variant[k] !== (variant || 0)) this.variant[k] = 0; // shared cells fall back to solid
     else if (variant) this.variant[k] = variant;
+    if (this._color && !this.bits[k]) this.colorIdx[k] = this._color;
     this.bits[k] |= b;
   };
   Canvas.prototype.hline = function (x0, x1, y, variant) {
@@ -110,16 +119,31 @@ const Diagram = (() => {
     if (this.round[k] && (key === "tl" || key === "tr" || key === "bl" || key === "br")) return s["r" + key];
     return s[key];
   };
-  Canvas.prototype.render = function () {
+  Canvas.prototype.render = function (opts) {
+    const color = !!(opts && opts.color) && this.palette.length > 0;
     const out = [];
     for (let y = 0; y < this.h; y++) {
-      let line = "";
-      for (let x = 0; x < this.w; x++) line += this.charAt(x, y);
-      out.push(line.replace(/\s+$/, ""));
+      let line = "", cur = 0;
+      for (let x = 0; x < this.w; x++) {
+        const ch = this.charAt(x, y);
+        if (color) {
+          const ci = ch === " " ? 0 : this.colorIdx[y * this.w + x];
+          if (ci !== cur) { line += ci ? "\x1b[38;2;" + this.palette[ci - 1].join(";") + "m" : "\x1b[0m"; cur = ci; }
+        }
+        line += ch;
+      }
+      if (color && cur) line += "\x1b[0m";
+      out.push(line.replace(/\s+$/, "").replace(/[ \t]+(\x1b\[0m)?$/, "$1"));
     }
     while (out.length && !out[out.length - 1]) out.pop();
     return out.join("\n");
   };
+  // golden-angle categorical palette (dark-terminal friendly)
+  function hue(i) {
+    const h = (i * 137.508) % 360, s2 = 0.62, l = 0.66;
+    const f = (n2) => { const k = (n2 + h / 30) % 12; return l - s2 * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+    return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+  }
 
   // ------------------------------------------------------------------ parser
   const SHAPES = [
@@ -137,15 +161,30 @@ const Diagram = (() => {
   const EDGE_TEXT_RE = /^\s*(<)?(--|-\.|==)\s+(.+?)\s+(-->|---|\.->|\.-|==>|===)/;
 
   function parse(text) {
-    const g = { direction: "TB", nodes: new Map(), edges: [], order: [], title: "" };
+    const g = { direction: "TB", nodes: new Map(), edges: [], order: [], title: "", groups: [], groupOf: new Map() };
     const addNode = (id, label, shape) => {
       let n = g.nodes.get(id);
       if (!n) { n = { id, label: id, shape: "rect" }; g.nodes.set(id, n); g.order.push(id); }
+      if (subgraphDepth > 0 && g.groups.length && !g.groupOf.has(id)) { const grp = g.groups[g.groups.length - 1]; grp.members.push(id); g.groupOf.set(id, grp.id); }
       if (label != null) n.label = label;
       if (shape) n.shape = shape;
       return n;
     };
-    const src = String(text || "").replace(/\r\n?/g, "\n");
+    let srcText = String(text || "").replace(/\r\n?/g, "\n");
+    // stateDiagram sugar: [*] start/end pseudo-states, "A --> B: label" labels
+    if (/^\s*stateDiagram/im.test(srcText)) {
+      let started = false;
+      srcText = srcText.split("\n").map((ln) => {
+        ln = ln.replace(/^\s*stateDiagram(-v2)?\s*$/i, "");
+        ln = ln.replace(/^(\s*)state\s+"([^"]+)"\s+as\s+(\S+)/i, "$1$3[$2]");
+        ln = ln.replace(/^(\s*)\[\*\]\s*-->/, (m0, sp) => { started = true; return sp + "__start((●)) -->"; });
+        ln = ln.replace(/-->\s*\[\*\]/, "--> __end((◉))");
+        const m2 = /^(\s*\S+\s*-->\s*\S+)\s*:\s*(.+)$/.exec(ln);
+        if (m2) ln = m2[1].replace("-->", "-->|" + m2[2].trim() + "|");
+        return ln;
+      }).join("\n");
+    }
+    const src = srcText;
     const raw = src.split("\n").map((l) => l.replace(/%%.*$/, "").replace(/^\s*\/\/.*$/, "")).join("\n");
     let stmts = [];
     for (const line of raw.split("\n")) for (const part of line.split(";")) if (part.trim()) stmts.push(part.trim());
@@ -155,7 +194,13 @@ const Diagram = (() => {
       if ((m = /^(graph|flowchart)\b\s*(TD|TB|BT|LR|RL)?/i.exec(st))) { if (m[2]) g.direction = m[2].toUpperCase() === "TD" ? "TB" : m[2].toUpperCase(); continue; }
       if ((m = /^(?:dir|direction)\s*:?\s*(TD|TB|BT|LR|RL)$/i.exec(st))) { g.direction = m[1].toUpperCase() === "TD" ? "TB" : m[1].toUpperCase(); continue; }
       if ((m = /^title\s*:?\s*(.+)$/i.exec(st))) { g.title = m[1].trim(); continue; }
-      if (/^subgraph\b/i.test(st)) { subgraphDepth++; continue; }
+      if (/^subgraph\b/i.test(st)) {
+        const gm = /^subgraph\s+(?:([\p{L}\p{N}_.-]+)\s*\[([^\]]*)\]|(.+))$/iu.exec(st);
+        const title = gm ? cleanLabel(gm[2] != null ? gm[2] : gm[3] || gm[1] || "") : "";
+        g.groups.push({ id: "g" + g.groups.length, title, members: [] });
+        subgraphDepth++;
+        continue;
+      }
       if (/^end$/i.test(st)) { subgraphDepth = Math.max(0, subgraphDepth - 1); continue; }
       if (/^(style|classDef|class|linkStyle|click|accTitle|accDescr|sequenceDiagram|participant)\b/i.test(st)) continue;
       // simple DSL sugar → mermaid: "a -> b: label", "a <-> b", "a => b", "a -- b", "id: Label"
@@ -229,6 +274,7 @@ const Diagram = (() => {
     const horizontal = dir === "LR" || dir === "RL";
     const reversed = dir === "BT" || dir === "RL";
     const ids = g.order.slice();
+    const hasGroups = g.groups && g.groups.length > 0;
     const idx = new Map(ids.map((id, i) => [id, i]));
     // 1. break cycles (DFS back edges get reversed for layout; arrowheads stay on the original target)
     const out = new Map(ids.map((id) => [id, []]));
@@ -262,6 +308,21 @@ const Diagram = (() => {
     order2.reverse();
     for (const v of order2) for (const e of edges) if (src(e) === v) layer.set(dst(e), Math.max(layer.get(dst(e)), layer.get(v) + 1));
     // pull sinks that only hang off deep nodes? (longest path is fine for flowcharts)
+    if (hasGroups) {
+      const succLayers = new Map(ids.map((id) => [id, []]));
+      for (const e of edges) succLayers.get(src(e)).push(dst(e));
+      for (const grp of g.groups) {
+        const mem = grp.members.filter((id) => layer.has(id));
+        if (mem.length < 2) continue;
+        const target = Math.max.apply(null, mem.map((id) => layer.get(id)));
+        for (const id of mem) {
+          if (layer.get(id) >= target) continue;
+          let cap = target;
+          for (const t of succLayers.get(id)) cap = Math.min(cap, layer.get(t) - 1);
+          if (cap > layer.get(id)) layer.set(id, cap);
+        }
+      }
+    }
     let L = 0; for (const v of layer.values()) L = Math.max(L, v);
     if (reversed) for (const id of ids) layer.set(id, L - layer.get(id));
     // 3. dummy nodes for long edges
@@ -329,14 +390,32 @@ const Diagram = (() => {
       for (let l = 1; l <= L; l++) align(l, nbUp);
       for (let l = L - 1; l >= 0; l--) align(l, nbDown);
     }
-    // snap to integers and re-enforce separation
+    // cluster subgraph members within each layer (adjacent, ordered by the group's mean position)
+    const groupOf = (id) => (g.groupOf && g.groupOf.get(id)) || null;
+    if (hasGroups) {
+      for (const row of layers) {
+        const mean = new Map();
+        for (const id of row) { const gr = groupOf(id); if (gr) { if (!mean.has(gr)) mean.set(gr, []); mean.get(gr).push(center.get(id)); } }
+        for (const [k2, arr] of mean) mean.set(k2, arr.reduce((a2, b2) => a2 + b2, 0) / arr.length);
+        row.sort((a2, b2) => {
+          const ga = groupOf(a2), gb = groupOf(b2);
+          const ka = ga ? mean.get(ga) : center.get(a2), kb = gb ? mean.get(gb) : center.get(b2);
+          return ka - kb || (ga === gb ? center.get(a2) - center.get(b2) : String(ga).localeCompare(String(gb)));
+        });
+        row.forEach((id, i) => pos.set(id, i));
+      }
+    }
+    // snap to integers and re-enforce separation (extra gap where a container border will run)
     for (const row of layers) {
-      let prevEnd = -Infinity;
+      let prevEnd = -Infinity, prevGroup = null;
       for (const id of row) {
         const v = vnodes.get(id);
+        const gr = groupOf(id);
+        const extra = hasGroups && v.real && gr !== prevGroup && (gr || prevGroup) ? 3 : 0;
         let start = Math.round(center.get(id) - breadth(v) / 2);
-        if (start < prevEnd + gap) start = prevEnd + gap;
+        if (start < prevEnd + gap + extra) start = prevEnd + gap + extra;
         v.v0 = start; prevEnd = start + breadth(v) - 1;
+        if (v.real) prevGroup = gr;
       }
     }
     let minV = Infinity; for (const v of vnodes.values()) minV = Math.min(minV, v.v0);
@@ -389,29 +468,53 @@ const Diagram = (() => {
       if (l < L) {
         let gapSize = tracks[l] > 0 ? tracks[l] + 2 + (turnLabel[l] && !horizontal ? 1 : 0) : 1;
         if (horizontal && labelRoom[l]) gapSize = Math.max(gapSize, labelRoom[l] + 2);
+        if (!horizontal && labelRoom[l]) gapSize = Math.max(gapSize, 2);
+        if (hasGroups) gapSize += 4;
         gapU.push(gapSize); u += gapSize;
       }
     }
     for (const v of vnodes.values()) { v.u0 = bandU[v.layer]; if (!v.real) { v.uLen = bandDepth[v.layer]; } }
-    const totalU = u;
+    let totalU = u;
     let totalV = 0; for (const v of vnodes.values()) totalV = Math.max(totalV, v.v0 + breadth(v));
-    return { dir, horizontal, reversed, vnodes, segs, layers, bandU, bandDepth, gapU, tracks, totalU, totalV, portV, edges };
+    if (!horizontal) for (const sg of segs) if (sg.first && sg.edge.label) totalV = Math.max(totalV, Math.max(sg.va, sg.vb) + 3 + strWidth(sg.edge.label.split("\n")[0]));
+    if (hasGroups) { for (const v of vnodes.values()) { v.u0 += 2; v.v0 += 2; } totalU += 4; totalV += 4; for (const sg of segs) { sg.va += 2; sg.vb += 2; } for (let i2 = 0; i2 < bandU.length; i2++) bandU[i2] += 2; }
+    return { dir, horizontal, reversed, vnodes, segs, layers, bandU, bandDepth, gapU, tracks, totalU, totalV, portV, edges, groups: hasGroups ? g.groups : [], groupOf: g.groupOf };
   }
 
   // ------------------------------------------------------------------ draw
   function draw(lay, opts) {
     opts = opts || {};
-    const style = styleOf(opts.style || "single");
+    const styleName = opts.style || "single";
+    const style = styleOf(styleName);
     const H = lay.horizontal;
     const W = H ? lay.totalU : lay.totalV, Hh = H ? lay.totalV : lay.totalU;
-    const c = new Canvas(W + 1, Hh + 1, style);
+    const pad2 = styleName === "shadow" ? 2 : 1;
+    const c = new Canvas(W + pad2, Hh + pad2, style);
     const X = (u, v) => (H ? u : v), Y = (u, v) => (H ? v : u);
+    const useColor = !!opts.color;
+    const nodeColor = new Map();
+    if (useColor) { let ci = 0; for (const v of lay.vnodes.values()) if (v.real) nodeColor.set(v.id, c.colorFor(hue(ci++))); }
+    // subgraph containers first (nodes and edges draw over them)
+    for (const grp of lay.groups || []) {
+      const mem = grp.members.map((id) => lay.vnodes.get(id)).filter(Boolean);
+      if (!mem.length) continue;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const v of mem) {
+        const x = X(v.u0, v.v0), y = Y(v.u0, v.v0);
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + v.w - 1); y1 = Math.max(y1, y + v.h - 1);
+      }
+      x0 -= 2; y0 -= 1; x1 += 2; y1 += 1;
+      c.hline(x0, x1, y0, 1); c.hline(x0, x1, y1, 1); c.vline(x0, y0, y1, 1); c.vline(x1, y0, y1, 1);
+      if (grp.title) c.text(x0 + 2, y0, " " + grp.title + " ");
+    }
     // nodes
     for (const v of lay.vnodes.values()) {
       if (!v.real) continue;
+      if (useColor) c.setColor(nodeColor.get(v.id));
       const x = X(v.u0, v.v0), y = Y(v.u0, v.v0);
       c.box(x, y, v.w, v.h, v.shape === "diamond" ? "diamond" : v.shape === "round" ? "round" : v.shape === "stadium" ? "stadium" : "rect");
       const inner = v.w - (v.shape === "diamond" ? 4 : 2);
+      if (!useColor) c.setColor(0);
       const top = y + 1 + Math.max(0, Math.floor((v.h - 2 - v.lines.length) / 2));
       v.lines.forEach((ln, i) => {
         const tw = strWidth(ln);
@@ -419,6 +522,7 @@ const Diagram = (() => {
         c.text(x + off, top + i, ln);
       });
     }
+    if (useColor) c.setColor(0);
     // edges: along-axis lines via seg(u0,v0,u1,v1)
     const lineU = (vv, ua, ub, variant) => { if (H) c.hline(ua, ub, vv, variant); else c.vline(vv, ua, ub, variant); };
     const lineV = (uu, va, vb, variant) => { if (H) c.vline(uu, va, vb, variant); else c.hline(va, vb, uu, variant); };
@@ -431,6 +535,7 @@ const Diagram = (() => {
     const labelsPending = [];
     for (const s of lay.segs) {
       const a = lay.vnodes.get(s.from), b = lay.vnodes.get(s.to);
+      if (useColor) { const srcReal = s.edge.rev ^ !!s.edge.flip ? s.edge.to : s.edge.from; c.setColor(nodeColor.get(s.edge.from) || nodeColor.get(srcReal) || 0); }
       const l = a.layer;
       const uStart = a.real ? a.u0 + (H ? a.w : a.h) : a.u0 + lay.bandDepth[l]; // first cell after the source
       const uEnd = b.u0 - 1;                                                     // last cell before the target
@@ -453,6 +558,7 @@ const Diagram = (() => {
       if (headAtTop) c.arrow(X(uStart, va), Y(uStart, va), H ? "left" : "up");
       if (s.first && e.label) labelsPending.push({ s, uStart, uEnd, va, vb, t: va === vb ? null : uStart + 1 + (s.track || 0) });
     }
+    if (useColor) c.setColor(0);
     // labels: beside the first stub (TB) / above the stub (LR); fall back to the other side
     for (const p of labelsPending) {
       const text = p.s.edge.label.split("\n")[0];
@@ -462,18 +568,40 @@ const Diagram = (() => {
         const u0 = p.uStart + 1;
         tries.push([X(u0, p.va - 1), Y(u0, p.va - 1)], [X(u0, p.va + 1), Y(u0, p.va + 1)], [X(p.uStart, p.va - 1), Y(p.uStart, p.va - 1)]);
       } else {
-        if (p.t == null) { // straight edge: beside the stub
-          tries.push([X(p.uStart, p.va + 2), Y(p.uStart, p.va + 2)], [X(p.uStart, p.va - 1 - tw), Y(p.uStart, p.va - 1 - tw)]);
+        if (p.t == null) { // straight edge: stagger outward beside either end so two-way pairs never collide
+          for (const k of [0, 3, 6]) tries.push([X(p.uStart, p.va + 2 + k), Y(p.uStart, p.va + 2 + k)], [X(p.uEnd, p.vb + 2 + k), Y(p.uEnd, p.vb + 2 + k)]);
+          tries.push([X(p.uStart, p.va - 1 - tw), Y(p.uStart, p.va - 1 - tw)], [X(p.uEnd, p.vb - 1 - tw), Y(p.uEnd, p.vb - 1 - tw)]);
         } else { // turning edge: beside the segment that descends to the target, just after the turn
           const u1 = Math.min(p.t + 1, p.uEnd);
           tries.push([X(u1, p.vb + 2), Y(u1, p.vb + 2)], [X(u1, p.vb - 1 - tw), Y(u1, p.vb - 1 - tw)], [X(p.uStart, p.va + 2), Y(p.uStart, p.va + 2)]);
         }
       }
+      if (useColor) c.setColor(nodeColor.get(p.s.edge.from) || 0);
       let placed = false;
       for (const [x, y] of tries) { if (c.isEmpty(x, y, tw)) { c.text(x, y, text); placed = true; break; } }
       if (!placed) { const [x, y] = tries[0]; c.text(Math.max(0, x), Math.max(0, y), text); }
     }
-    return c.render();
+    c.setColor(0);
+    // drop shadows: ▒ into still-empty cells right+below each node (drawn last so nothing is covered)
+    if (styleName === "shadow") {
+      for (const v of lay.vnodes.values()) {
+        if (!v.real) continue;
+        const x = X(v.u0, v.v0), y = Y(v.u0, v.v0);
+        if (useColor) c.setColor(nodeColor.get(v.id));
+        for (let yy = y + 1; yy <= y + v.h; yy++) c.putIfEmpty(x + v.w, yy, "▒");
+        let free = true;
+        for (let xx = x + 1; xx <= x + v.w && free; xx++) { const k2 = (y + v.h) * c.w + xx; if (!c.inside(xx, y + v.h) || c.chars[k2] != null || c.bits[k2]) free = false; }
+        if (free) for (let xx = x + 1; xx <= x + v.w; xx++) c.putIfEmpty(xx, y + v.h, "▒");
+      }
+      c.setColor(0);
+    }
+    let out = c.render(opts);
+    // sketch wobble: seeded hand-drawn jitter on horizontal runs (widths untouched)
+    if (styleName === "sketch") {
+      const rnd = (function () { let a2 = 77; return function () { a2 = (a2 * 1103515245 + 12345) & 0x7fffffff; return a2 / 0x7fffffff; }; })();
+      out = out.split("\n").map((l) => Array.from(l).map((ch) => (ch === "-" && rnd() < 0.18 ? "~" : ch)).join("")).join("\n");
+    }
+    return out;
   }
 
   function render(text, opts) {
@@ -481,6 +609,7 @@ const Diagram = (() => {
     const g = typeof text === "string" ? parse(text) : text;
     if (!g.nodes.size) throw new Error("no nodes found — use mermaid flowchart syntax (A[Start] --> B{Decide?}) or lines like `start -> decide`");
     const lay = layout(g, opts);
+    lay.groups = g.groups || []; lay.groupOf = g.groupOf;
     let out = draw(lay, opts);
     if (g.title && opts.title !== false) out = g.title + "\n\n" + out;
     return out;
