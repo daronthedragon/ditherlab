@@ -72,6 +72,8 @@ Usage:
                                          --camera ${Fx.CAMERA_NAMES.join("|")} or "0:0.5,0.5,1; 1:0.6,0.4,2.4" keyframes
                                          --reveal typewriter|scan|dissolve|matrix   --fx glitch,rain,snow,stars,fireworks
                                          --art file.txt animates existing art; --demo; 3d: --shape torus --spin-3d
+                                         --gen attractor|plasma|automaton|rose animates a generative piece
+                                         (attractor params morph, clouds drift, automata grow, roses spin)
                                          -o out.gif|.cast|.txt (or play in the terminal); --crt on .gif/.png exports
   ditherlab agents                       wire ANY agent to this tool: status table, or
     agents install <name|all>            write the instructions where that agent reads them —
@@ -149,7 +151,7 @@ function parseArgs(argv) {
   const opts = { _: [] };
   const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help", f: "font" };
   const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip", "linear", "oklab", "list", "center", "right", "fix", "pad", "junctions", "strict", "ascii", "unicode", "no-header", "rules", "no-title", "global", "write", "all", "crt", "spin-3d", "spark", "sorted", "solve", "soup", "lissajous"]);
-  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate", "tabs", "max-width", "padding", "margin", "intensity", "height", "cols", "iterations", "rule", "n", "d"]);
+  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate", "tabs", "max-width", "padding", "margin", "intensity", "height", "cols", "iterations", "rule", "n", "d", "morph"]);
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
     if (a === "--") { opts._.push(...argv.slice(i + 1)); break; }
@@ -794,7 +796,13 @@ async function main() {
     if (opts.fx) fopts.fx = opts.fx;
     if (!fopts.camera && !fopts.reveal && !fopts.fx) fopts.camera = "ken-burns";
     let renderFrame;
-    if (opts.art) {
+    if (opts.gen) {
+      const kind = opts.gen;
+      if (["attractor", "plasma", "automaton", "rose"].indexOf(kind) < 0) fail("fx --gen supports attractor|plasma|automaton|rose (static kinds: use plain ditherlab gen)");
+      const gopts = { seed: opts.seed, params: opts.params, rule: opts.rule, n: opts.n, d: opts.d, morph: opts.morph, iterations: opts.iterations || 120000 };
+      renderFrame = (tf, t) => renderFit(tf(Gen.run(kind, Object.assign({}, gopts, { t })).image), Object.assign({}, ropts, { mode: ropts.mode || "braille" }));
+      if (!opts.camera && !opts.preset) fopts.camera = null; // the piece itself moves; no default drift
+    } else if (opts.art) {
       const art = io.readArt(opts.art).text.replace(/\s+$/, "");
       renderFrame = () => art;
     } else if (opts.shape || opts["spin-3d"]) {

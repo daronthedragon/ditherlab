@@ -109,6 +109,13 @@ const Gen = (() => {
         if (seen.size > 220) break;
       }
     }
+    // time morph: wobble each parameter on its own seeded phase (t loops 0..1)
+    if (opts.t != null) {
+      const ph = core.mulberry32((opts.seed == null ? 7 : opts.seed) + 101);
+      const T = opts.t * Math.PI * 2, amp = opts.morph == null ? 0.14 : opts.morph;
+      a += amp * Math.sin(T + ph() * Math.PI * 2); b += amp * Math.sin(T + ph() * Math.PI * 2);
+      c2 += amp * Math.sin(T + ph() * Math.PI * 2); d += amp * Math.sin(T + ph() * Math.PI * 2);
+    }
     const n = opts.iterations || 250000;
     const hist = new Float32Array(w * h);
     let x = 0.1, y = 0.1;
@@ -166,9 +173,10 @@ const Gen = (() => {
       return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
     };
     const g = grayImage(w, h);
+    const drift = (opts.t || 0) * w * 0.8; // clouds slide as t advances
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       let v = 0, amp = 0.5, f = 4 / w;
-      for (let o = 0; o < 5; o++) { v += noise(x * f, y * f) * amp; amp *= 0.5; f *= 2; }
+      for (let o = 0; o < 5; o++) { v += noise((x + drift) * f, (y + drift * 0.4) * f) * amp; amp *= 0.5; f *= 2; }
       g.data[y * w + x] = v;
     }
     core.autoLevels && (g.data = core.autoLevels(g).data);
@@ -185,8 +193,9 @@ const Gen = (() => {
     let row = new Uint8Array(w);
     if (opts.soup) { for (let i = 0; i < w; i++) row[i] = rnd() < 0.5 ? 1 : 0; } else row[w >> 1] = 1;
     const g = grayImage(w, rows);
+    const showRows = opts.t == null ? rows : Math.max(1, Math.ceil(rows * Math.min(1, opts.t)));
     for (let y = 0; y < rows; y++) {
-      for (let x = 0; x < w; x++) g.data[y * w + x] = row[x];
+      if (y < showRows) for (let x = 0; x < w; x++) g.data[y * w + x] = row[x];
       const next = new Uint8Array(w);
       for (let x = 0; x < w; x++) {
         const l = row[(x - 1 + w) % w], m = row[x], r = row[(x + 1) % w];
@@ -214,10 +223,11 @@ const Gen = (() => {
       }
     } else {
       const n = opts.n || 5, d = opts.d || 4, k = n / d;
+      const rot = (opts.t || 0) * Math.PI * 2; // the whole curve spins over t
       let px = null, py = null;
       for (let t = 0; t <= Math.PI * 2 * d + 0.01; t += 0.004) {
         const r = R * Math.cos(k * t);
-        const x = cx + r * Math.cos(t), y = cy + r * Math.sin(t);
+        const x = cx + r * Math.cos(t + rot), y = cy + r * Math.sin(t + rot);
         if (px != null) stroke(g, px, py, x, y, 1);
         px = x; py = y;
       }

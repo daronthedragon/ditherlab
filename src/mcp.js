@@ -93,6 +93,7 @@ const TOOLS = [
     description: "Cinematic motion over an image or the demo scene: camera moves (ken-burns, crash-zoom, dolly-in, pull-back, pan, tilt, handheld, vertigo, or 't:x,y,zoom' keyframes), reveals (typewriter, scan, dissolve, matrix), effect layers (glitch, rain, snow, stars, fireworks), or a one-word preset. Writes an animated GIF (out_path .gif), an asciinema .cast, or returns the frames as form-feed-separated text. Every frame is real dithered output.",
     inputSchema: { type: "object", properties: {
       image_path: { type: "string", description: "Source image; omit for the built-in demo scene." },
+      gen: { type: "string", enum: ["attractor", "plasma", "automaton", "rose"], description: "Animate a generative piece instead of an image (params morph / clouds drift / automata grow / roses spin)." },
       preset: { type: "string", enum: Object.keys(Fx.PRESETS) },
       camera: { type: "string", description: "Camera name or keyframe path '0:0.5,0.5,1; 1:0.6,0.4,2.4'." },
       reveal: { type: "string", enum: Fx.REVEAL_NAMES },
@@ -293,6 +294,7 @@ function call(name, a) {
     }
     case "animate_art": {
       const src = a.image_path ? io.loadImage(a.image_path) : core.demoImage(360, 360);
+      const genKind = a.gen;
       const preset = a.preset ? Fx.PRESETS[a.preset] : {};
       const fopts = Object.assign({}, preset, { frames: a.frames || 24 });
       if (a.camera) fopts.camera = a.camera;
@@ -300,7 +302,9 @@ function call(name, a) {
       if (a.fx) fopts.fx = a.fx;
       if (!fopts.camera && !fopts.reveal && !fopts.fx) fopts.camera = "ken-burns";
       const ropts = { mode: a.mode || "braille", width: a.width || 64 };
-      const arts = Fx.frames(fopts, (tf) => codec.render(tf(src), ropts));
+      const arts = genKind
+        ? Fx.frames(Object.assign({}, fopts, { camera: fopts.camera === "ken-burns" && !a.camera ? null : fopts.camera }), (tf, t) => codec.render(tf(Gen.run(genKind, { seed: a.seed, t, iterations: 120000 }).image), ropts))
+        : Fx.frames(fopts, (tf) => codec.render(tf(src), ropts));
       const fps = a.fps || 12;
       if (a.out_path && a.out_path.endsWith(".gif")) {
         let imgs = arts.map((art) => codec.rasterize(art, { scale: 2, font: "mono" }));

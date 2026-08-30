@@ -6,7 +6,7 @@
 
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blueviolet)](package.json)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/tests-110%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-113%20passing-brightgreen)](#development)
 [![Showcase](https://img.shields.io/badge/showcase-every%20theme%20%26%20mode-ff8fc8)](https://daronthedragon.github.io/ditherlab/web/showcase.html)
 [![Live](https://img.shields.io/badge/web%20UI-live-7ee0b4)](https://daronthedragon.github.io/ditherlab/web/)
 [![MCP](https://img.shields.io/badge/MCP-server-8a7bff)](#agents-cli-mcp-skill-themes)
@@ -255,7 +255,7 @@ And `gen` makes art from nothing, deterministically:
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ```
 
-<sub>`ditherlab gen attractor --seed 42 -w 56` — a de Jong strange attractor; seeds whose orbits collapse are auto-rejected, so every seed gives a real form. Also: `plant`, `maze --solve`, `truchet --tiles arcs`, `plasma`, `automaton --rule 90` (Sierpinski, verified cell-by-cell in tests), `rose --lissajous 3,2`.</sub>
+<sub>`ditherlab gen attractor --seed 42 -w 56` — a de Jong strange attractor; seeds whose orbits collapse are auto-rejected, so every seed gives a real form. Also: `plant`, `maze --solve`, `truchet --tiles arcs`, `plasma`, `automaton --rule 90` (Sierpinski, verified cell-by-cell in tests), `rose --lissajous 3,2`. All three structural modes take `--color` (truecolor per cell; stripping the escapes reproduces the plain render byte-identically), and the generative pieces animate: `ditherlab fx --gen attractor -o morph.gif` morphs the parameters over the loop, `--gen plasma` drifts, `--gen automaton` grows row by row, `--gen rose` spins.</sub>
 
 ## Director: cinematic motion, honestly
 
@@ -554,7 +554,7 @@ The skill ships with an eval (`skill/eval.json`, runnable with [skillsmith](http
 npm test
 ```
 
-110 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
+113 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
 conservation, Bayer and blue-noise matrix properties, Hilbert coverage,
 palette purity, auto-palette bounds), exact braille / quadrant / sextant and
 PNG round-trips, ANSI encode/decode fidelity, HTML/SVG export, GIF LZW verified

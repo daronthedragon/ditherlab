@@ -3,6 +3,15 @@
 All notable changes. Versions are tags on `main`; every entry was verified by
 `node --test`, the browser QA, and (from 0.7) `tools/packcheck.js` in CI.
 
+## 0.14.0
+- `--color` for the structural modes: flow strokes, hatch marks, and stipple
+  dots pick up the source image's truecolor per cell (additive by test —
+  stripAnsi(colored) === plain for all three).
+- **Animated generative art**: `fx --gen attractor|plasma|automaton|rose` —
+  attractor parameters morph on seeded phases over the loop, plasma clouds
+  drift, automata grow row by row (monotone ink by test), roses spin; MCP
+  `animate_art` takes the same `gen` argument. 113 tests.
+
 ## 0.13.0
 - **Three structural render modes** that don't look like an image converter:
   `flow` (streamlines traced along the smoothed structure tensor; coherence

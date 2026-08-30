@@ -1258,7 +1258,7 @@ const ArtCodec = (() => {
     }
     const out = [];
     for (let y = 0; y < rows; y++) { let line = ""; for (let x = 0; x < cols; x++) line += cellCh[y * cols + x] || " "; out.push(line.replace(/\s+$/, "")); }
-    return trimArt(out);
+    return finishStructural(out, img, opts);
   }
 
   /* hatch — engraving: tone bands from sparse diagonals to crosshatch to solid; strong edges draw their contour. */
@@ -1294,7 +1294,7 @@ const ArtCodec = (() => {
       }
       out.push(line.replace(/\s+$/, ""));
     }
-    return trimArt(out);
+    return finishStructural(out, img, opts);
   }
 
   /* stipple — blue-noise thresholded dots; dot size follows ink. */
@@ -1316,7 +1316,15 @@ const ArtCodec = (() => {
       }
       out.push(line.replace(/\s+$/, ""));
     }
-    return trimArt(out);
+    return finishStructural(out, img, opts);
+  }
+  // finish a structural-mode render: optional truecolor per cell, then trim (ANSI-aware)
+  function finishStructural(rows, img, opts) {
+    if (opts.color) rows = colorize(rows, img, opts);
+    const blank = (l) => !stripAnsi(l).trim();
+    while (rows.length && blank(rows[0])) rows.shift();
+    while (rows.length && blank(rows[rows.length - 1])) rows.pop();
+    return rows.length ? rows.join("\n") : " ";
   }
   // drop fully blank leading/trailing rows (keeps interior spacing)
   function trimArt(rowsArr) {

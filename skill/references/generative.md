@@ -53,6 +53,10 @@ ditherlab hatch statue.png -w 90 --paper                    # ink on paper conve
 ditherlab fx --art <(ditherlab gen truchet -w 60) --fx glitch -o loop.gif   # animate a piece
 ```
 
+Animation and color: `ditherlab fx --gen attractor -o morph.gif` (params
+morph over the loop), `--gen plasma` (drift), `--gen automaton` (grows),
+`--gen rose` (spins); all three structural modes take `--color`.
+
 When the user asks for "something cool", "abstract art", a poster, a
 screensaver, or a texture: `gen` first (attractor and plant are the
 showpieces), and offer two seeds. When they give an image and want it to
