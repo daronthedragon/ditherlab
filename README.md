@@ -6,7 +6,7 @@
 
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blueviolet)](package.json)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/tests-113%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-116%20passing-brightgreen)](#development)
 [![Showcase](https://img.shields.io/badge/showcase-every%20theme%20%26%20mode-ff8fc8)](https://daronthedragon.github.io/ditherlab/web/showcase.html)
 [![Live](https://img.shields.io/badge/web%20UI-live-7ee0b4)](https://daronthedragon.github.io/ditherlab/web/)
 [![MCP](https://img.shields.io/badge/MCP-server-8a7bff)](#agents-cli-mcp-skill-themes)
@@ -255,6 +255,11 @@ And `gen` makes art from nothing, deterministically:
 ⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
 ```
 
+<p align="center">
+  <img src="assets/attractor-morph.svg" width="520"
+       alt="Looping animated SVG of a de Jong strange attractor rendered in braille, its parameters morphing continuously — made by ditherlab fx --gen attractor">
+</p>
+
 <sub>`ditherlab gen attractor --seed 42 -w 56` — a de Jong strange attractor; seeds whose orbits collapse are auto-rejected, so every seed gives a real form. Also: `plant`, `maze --solve`, `truchet --tiles arcs`, `plasma`, `automaton --rule 90` (Sierpinski, verified cell-by-cell in tests), `rose --lissajous 3,2`. All three structural modes take `--color` (truecolor per cell; stripping the escapes reproduces the plain render byte-identically), and the generative pieces animate: `ditherlab fx --gen attractor -o morph.gif` morphs the parameters over the loop, `--gen plasma` drifts, `--gen automaton` grows row by row, `--gen rose` spins.</sub>
 
 ## Director: cinematic motion, honestly
@@ -268,7 +273,7 @@ And `gen` makes art from nothing, deterministically:
 
 `fx` animates with the vocabulary of camera work — crash-zoom, ken-burns, dolly-in, pull-back, vertigo (dolly-zoom stretch), handheld, or explicit `t:x,y,zoom` keyframes — and every frame is a real crop dithered through the ordinary pipeline, so nothing is faked. Reveals (`typewriter`, `scan`, `dissolve`, `matrix` katakana rain that leaves the art behind — tested to finish byte-identical to the plain render), particle layers (rain/snow/stars fill only empty cells; fireworks burst over the ink), and `glitch` in seeded bursts. `--crt` post-processes GIF exports with scanlines, phosphor glow, and a vignette. Everything is deterministic per `--seed`.
 
-The web UI's **Director** tab is the same engine live: preset chips, a timeline scrubber, CRT toggle, and exports to GIF, WebM (browser-native MediaRecorder — still zero dependencies), or an asciinema `.cast` on the clipboard. The UI also gained a command palette (`Ctrl+K`: tabs, modes, algorithms, actions) and themed browser surfaces (selection, caret, scrollbars).
+The web UI's **Director** tab is the same engine live: preset chips, a timeline scrubber, CRT toggle, and exports to GIF, WebM (browser-native MediaRecorder — still zero dependencies), or an asciinema `.cast` on the clipboard. The CLI adds a fourth: `-o out.svg` writes a looping **animated SVG** — crisp text, small files, plays in GitHub READMEs with no JS (the hero above is one). The UI also gained a command palette (`Ctrl+K`: tabs, modes, algorithms, actions) and themed browser surfaces (selection, caret, scrollbars).
 
 ## Terminal graphics: pixels when the terminal can
 
@@ -554,7 +559,7 @@ The skill ships with an eval (`skill/eval.json`, runnable with [skillsmith](http
 npm test
 ```
 
-113 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
+116 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
 conservation, Bayer and blue-noise matrix properties, Hilbert coverage,
 palette purity, auto-palette bounds), exact braille / quadrant / sextant and
 PNG round-trips, ANSI encode/decode fidelity, HTML/SVG export, GIF LZW verified

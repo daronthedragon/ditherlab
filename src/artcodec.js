@@ -778,6 +778,61 @@ const ArtCodec = (() => {
     return out + "</svg>\n";
   }
 
+  /* toSvgAnim(frames, opts) — one self-contained looping SVG: every frame is a <g>,
+     a CSS keyframe steps() animation shows exactly one at a time. Renders in GitHub
+     READMEs (plain <img> embed), browsers, and editors — no JS, crisp text. */
+  function toSvgAnim(frames, opts) {
+    opts = opts || {};
+    const size = opts.fontSize || 12, cw = size * 0.6, lh = size * 1.0;
+    const fps = opts.fps || 10;
+    const plain = frames.map((f) => String(f).replace(/\r/g, ""));
+    let cols = 1, rows = 1;
+    for (const f of plain) {
+      const ls = f.split("\n");
+      rows = Math.max(rows, ls.length);
+      for (const l of ls) cols = Math.max(cols, [...stripAnsi(l)].length);
+    }
+    const pad = size;
+    const W = Math.ceil(cols * cw + pad * 2), H = Math.ceil(rows * lh + pad * 2);
+    const bg = opts.paper ? "#f4f1ea" : "#000", fg = opts.paper ? "#1a1a1a" : "#e8e8e8";
+    const n = plain.length, dur = (n / fps).toFixed(3);
+    let out = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H +
+      '" viewBox="0 0 ' + W + " " + H + '" font-family="ui-monospace,Consolas,\'Cascadia Mono\',Menlo,monospace" font-size="' + size + '">\n';
+    out += "<style>.f{visibility:hidden}";
+    for (let i = 0; i < n; i++) {
+      const from = ((i / n) * 100).toFixed(4), to = (((i + 1) / n) * 100).toFixed(4);
+      out += "@keyframes k" + i + "{0%,100%{visibility:hidden}" + from + "%{visibility:visible}" + (to < 100 ? to + "%{visibility:hidden}" : "") + "}";
+      out += "#f" + i + "{animation:k" + i + " " + dur + "s steps(1) infinite}";
+    }
+    out += "</style>\n";
+    out += '<rect width="' + W + '" height="' + H + '" fill="' + bg + '"/>\n';
+    plain.forEach((frame, fi) => {
+      out += '<g id="f' + fi + '" class="f">\n';
+      frame.split("\n").forEach((line, i) => {
+        const runs = parseAnsiLine(line);
+        const y = pad + (i + 0.8) * lh;
+        let x = pad;
+        for (const r of runs) {
+          const m = [...r.text].length;
+          if (r.bg) out += '<rect x="' + x.toFixed(1) + '" y="' + (pad + i * lh).toFixed(1) + '" width="' + (m * cw).toFixed(1) + '" height="' + lh.toFixed(1) + '" fill="' + hex(r.bg) + '"/>';
+          x += m * cw;
+        }
+        x = pad;
+        if (stripAnsi(line).trim()) {
+          out += '<text y="' + y.toFixed(1) + '" xml:space="preserve" fill="' + fg + '">';
+          for (const r of runs) {
+            const m = [...r.text].length;
+            out += '<tspan x="' + x.toFixed(1) + '" textLength="' + (m * cw).toFixed(1) + '" lengthAdjust="spacingAndGlyphs"' + (r.fg ? ' fill="' + hex(r.fg) + '"' : "") + ">" + escapeHtml(r.text) + "</tspan>";
+            x += m * cw;
+          }
+          out += "</text>\n";
+        }
+      });
+      out += "</g>\n";
+    });
+    return out + "</svg>\n";
+  }
+
   // ---------------------------------------------------------------- rasterize
 
   // Text art → RGBA pixels, 6×12 px per cell (×scale). Every character family
@@ -1359,7 +1414,7 @@ const ArtCodec = (() => {
     renderAscii, renderShape, renderBraille, renderHalfMono, renderQuadrant, renderSextant,
     renderAnsi, renderSymbols, renderColorAscii, renderEdge, renderFlow, renderHatch, renderStipple, flowField, colorize, frame, FRAMES, rasterize, boxGlyphMask, BOXARMS, glyphTable, atlasTable, toneRGB, fontAtlasFor, FONT16,
     textBitmap, renderBanner, render,
-    stripAnsi, parseAnsiLine, toHtml, toSvg, xterm256, limitColors, charWidth, strWidth,
+    stripAnsi, parseAnsiLine, toHtml, toSvg, toSvgAnim, xterm256, limitColors, charWidth, strWidth,
     detectKind, decodeBraille, decodeQuadrant, decodeSextant, decodeRamp, decodeAnsi, decode,
   };
 })();

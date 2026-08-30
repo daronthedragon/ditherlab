@@ -61,6 +61,24 @@ const DitherTune = (() => {
 
   // Candidate grid per mode (kept small: ~1–2 s of renders at width 80).
   function candidates(mode, base) {
+    if (mode === "flow") { // vary the stroke seeding and local contrast; alg is irrelevant
+      const out = [];
+      for (const seed of [1, 7, 42]) for (const density of [1.6, 2.2, 3]) for (const localContrast of [0, 0.4])
+        out.push(Object.assign({}, base, { mode, seed, density, localContrast }));
+      return out;
+    }
+    if (mode === "hatch") {
+      const out = [];
+      for (const threshold of [0.25, 0.34, 0.45]) for (const contrast of [0, 0.2]) for (const localContrast of [0, 0.4])
+        out.push(Object.assign({}, base, { mode, threshold, contrast, localContrast }));
+      return out;
+    }
+    if (mode === "stipple") {
+      const out = [];
+      for (const contrast of [0, 0.15, 0.3]) for (const gamma of [1, 1.2]) for (const localContrast of [0, 0.4])
+        out.push(Object.assign({}, base, { mode, contrast, gamma, localContrast }));
+      return out;
+    }
     const algs = mode === "shape" ? ["floyd-steinberg"] : mode === "edge" ? ["none"] : ["floyd-steinberg", "atkinson", "bluenoise", "stucki"];
     const contrasts = [0, 0.15, 0.3], sharpens = [0, 0.6, 1.2];
     const thresholds = mode === "edge" ? [0.12, 0.18, 0.26] : mode === "braille" || mode === "half" || mode === "quadrant" || mode === "sextant" ? [0.45, 0.5, 0.55] : [0.5];

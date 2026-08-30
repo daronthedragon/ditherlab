@@ -3,6 +3,17 @@
 All notable changes. Versions are tags on `main`; every entry was verified by
 `node --test`, the browser QA, and (from 0.7) `tools/packcheck.js` in CI.
 
+## 0.15.0
+- **Animated SVG export**: `fx` and `play` accept `-o out.svg` — every frame
+  becomes a <g> shown by a CSS steps() keyframe, one visible at a time,
+  looping, no JS. Crisp text instead of GIF pixels, small files, and it
+  plays inside GitHub READMEs (verified frame-advance in a real browser).
+  ANSI colors carry through as SVG fills.
+- **auto-tune knows the structural modes**: flow (seed × density × local
+  contrast), hatch (edge threshold × contrast), stipple (contrast × gamma)
+  candidate grids — `ditherlab auto photo.jpg --mode flow` now searches
+  meaningful knobs instead of dither algorithms. 116 tests.
+
 ## 0.14.0
 - `--color` for the structural modes: flow strokes, hatch marks, and stipple
   dots pick up the source image's truecolor per cell (additive by test —

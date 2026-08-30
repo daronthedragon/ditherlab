@@ -68,6 +68,7 @@ Usage:
   ditherlab serve [port]                 open the local web UI
   ditherlab mcp                          run as an MCP server over stdio (works with any MCP client)
   ditherlab fx [image] [options]         cinematic motion: camera moves over the art + effects, animated
+                                         -o out.svg = looping ANIMATED SVG (crisp text, tiny, works in READMEs, no JS)
                                          --preset ${Object.keys(Fx.PRESETS).join(" ")}
                                          --camera ${Fx.CAMERA_NAMES.join("|")} or "0:0.5,0.5,1; 1:0.6,0.4,2.4" keyframes
                                          --reveal typewriter|scan|dissolve|matrix   --fx glitch,rain,snow,stars,fireworks
@@ -317,6 +318,9 @@ async function playFrames(nextFrame, opts, mode) {
     lines.push(JSON.stringify([+(textFrames.length / fps).toFixed(3), "o", "\u001b[?25h"]));
     fs.writeFileSync(out, lines.join("\n") + "\n", "utf8");
     process.stderr.write("wrote " + out + " (asciinema v2, " + textFrames.length + " frames @ " + fps + " fps)\n");
+  } else if (ext === ".svg") {
+    fs.writeFileSync(out, codec.toSvgAnim(textFrames, { fps, paper: opts.paper, fontSize: opts.scale }), "utf8");
+    process.stderr.write("wrote " + out + " (animated SVG, " + textFrames.length + " frames @ " + fps + " fps, loops, no JS)\n");
   } else {
     fs.writeFileSync(out, textFrames.join("\n\x0c\n") + "\n", "utf8");
     process.stderr.write("wrote " + out + " (" + textFrames.length + " frames, form-feed separated)\n");
