@@ -6,7 +6,7 @@
 
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blueviolet)](package.json)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/tests-89%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-96%20passing-brightgreen)](#development)
 [![Showcase](https://img.shields.io/badge/showcase-every%20theme%20%26%20mode-ff8fc8)](https://daronthedragon.github.io/ditherlab/web/showcase.html)
 [![Live](https://img.shields.io/badge/web%20UI-live-7ee0b4)](https://daronthedragon.github.io/ditherlab/web/)
 [![MCP](https://img.shields.io/badge/MCP-server-8a7bff)](#agents-cli-mcp-skill-themes)
@@ -152,6 +152,7 @@ PNG, **JPEG (baseline + progressive, EXIF-rotated)**, **GIF (every frame: dispos
 | `ditherlab inspect <img>` | facts before rendering: tones, colorfulness, transparency, edge density, dominant colors, suggested flags, width for 24/40 rows |
 | `ditherlab gallery [name\|tag]` | 37 exemplars (30 hand-authored, 7 generated with their commands) with proportion/stroke notes (cat, rocket, house, heart, frames, shaded sphere, isometric cube…) |
 | `ditherlab font <atlas.json>` | install a glyph atlas exported from the web UI — `shape` and `render` then match that exact font |
+| `ditherlab fx <img>` | **cinematic motion**: camera moves (`--camera ken-burns\|crash-zoom\|dolly-in\|pull-back\|pan\|tilt\|handheld\|vertigo` or `"t:x,y,zoom"` keyframes), reveals (`--reveal typewriter\|scan\|dissolve\|matrix`), layers (`--fx glitch,rain,snow,stars,fireworks`), one-word `--preset`s; `-o out.gif\|.cast\|.txt`, `--crt` phosphor post; `--art` animates finished art, `--shape … --spin-3d` orbits real 3D |
 | `ditherlab play <video\|gif>` | animate in the terminal, or `-o out.gif` / `out.cast` (asciinema v2) / `out.txt` (GIF natively, video via ffmpeg); `--demo` animates the test scene |
 | `ditherlab show <img>` | **real pixels** in terminals that support them — kitty graphics, iTerm2 inline images, or sixel (dithered with `-p`/`-a`/`--colors N` first); falls back to text art in pipes and plain terminals. `sixel` / `kitty` / `iterm` force a protocol |
 | `ditherlab term` | what this terminal supports (truecolor, kitty, iTerm2, sixel, unicode) and the best protocol; `--json` |
@@ -190,6 +191,19 @@ Common flags: `-w` width in chars (defaults to the terminal width on a TTY), `--
 </p>
 
 <sub>`ditherlab ansi photo.jpg -w 64 -p gb` — truecolor `▀` half-blocks (two pixels per character), here quantized to the Game Boy palette. The image is a real captured run, rendered to SVG with [runshot](https://github.com/daronthedragon/runshot). Raw escapes: [examples/sphere.ans](examples/sphere.ans).</sub>
+
+## Director: cinematic motion, honestly
+
+<p align="center">
+  <img src="assets/director-finale.gif" width="560"
+       alt="Animated terminal art: the demo scene pulls back while fireworks burst over it — rendered by ditherlab fx, preset finale">
+</p>
+
+<sub>`ditherlab fx --demo --preset finale --frames 24 -w 56 -o director-finale.gif` — a pull-back camera with fireworks bursting over the art. Real output.</sub>
+
+`fx` animates with the vocabulary of camera work — crash-zoom, ken-burns, dolly-in, pull-back, vertigo (dolly-zoom stretch), handheld, or explicit `t:x,y,zoom` keyframes — and every frame is a real crop dithered through the ordinary pipeline, so nothing is faked. Reveals (`typewriter`, `scan`, `dissolve`, `matrix` katakana rain that leaves the art behind — tested to finish byte-identical to the plain render), particle layers (rain/snow/stars fill only empty cells; fireworks burst over the ink), and `glitch` in seeded bursts. `--crt` post-processes GIF exports with scanlines, phosphor glow, and a vignette. Everything is deterministic per `--seed`.
+
+The web UI's **Director** tab is the same engine live: preset chips, a timeline scrubber, CRT toggle, and exports to GIF, WebM (browser-native MediaRecorder — still zero dependencies), or an asciinema `.cast` on the clipboard. The UI also gained a command palette (`Ctrl+K`: tabs, modes, algorithms, actions) and themed browser surfaces (selection, caret, scrollbars).
 
 ## Terminal graphics: pixels when the terminal can
 
@@ -374,7 +388,7 @@ Round-tripping is tested: encode → decode → encode reproduces the identical 
 ditherlab is built to be driven by agents — **any** agent, not one vendor's. Three ways in, one core:
 
 - **CLI** — everything above; `--json` returns `{text, cols, rows, mode, command}`.
-- **MCP server** — standard MCP over stdio, so every MCP client works: Cursor, Windsurf, Cline, Roo, VS Code / Copilot agent mode, Zed, Gemini CLI, Codex, Claude, …. `ditherlab agents mcp <client>` prints the exact config for each (and `--write` merges it into `.cursor/mcp.json` / `.vscode/mcp.json` / `.roo/mcp.json` safely); `ditherlab agents mcp claude` prints the `claude mcp add` one-liner. 20 tools: `render_text_art`, `render_3d` (primitives, CSG scenes, extruded text), `draw_scene`, `auto_tune`, `score_art`, `banner`, `gallery`, `figlet`, `diagram` (Mermaid → text), `table`, `tree`, `box`, `lint_art` (check/fix/convert pasted art), `decode_art` (returns the image inline), `render_art_image`, `dither_image`, `list_themes`, `save_theme`, `info` — and resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`, `ditherlab://skill`. Zero-dependency JSON-RPC over stdio.
+- **MCP server** — standard MCP over stdio, so every MCP client works: Cursor, Windsurf, Cline, Roo, VS Code / Copilot agent mode, Zed, Gemini CLI, Codex, Claude, …. `ditherlab agents mcp <client>` prints the exact config for each (and `--write` merges it into `.cursor/mcp.json` / `.vscode/mcp.json` / `.roo/mcp.json` safely); `ditherlab agents mcp claude` prints the `claude mcp add` one-liner. 21 tools: `animate_art` (camera moves/reveals/effects → GIF, .cast, or text frames), `render_text_art`, `render_3d` (primitives, CSG scenes, extruded text), `draw_scene`, `auto_tune`, `score_art`, `banner`, `gallery`, `figlet`, `diagram` (Mermaid → text), `table`, `tree`, `box`, `lint_art` (check/fix/convert pasted art), `decode_art` (returns the image inline), `render_art_image`, `dither_image`, `list_themes`, `save_theme`, `info` — and resources `ditherlab://references/*`, `ditherlab://themes`, `ditherlab://gallery`, `ditherlab://skill`. Zero-dependency JSON-RPC over stdio.
 - **Instructions, installed where your agent actually reads them** — one command:
 
   ```
@@ -423,7 +437,7 @@ The skill ships with an eval (`skill/eval.json`, runnable with [skillsmith](http
 npm test
 ```
 
-89 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
+96 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
 conservation, Bayer and blue-noise matrix properties, Hilbert coverage,
 palette purity, auto-palette bounds), exact braille / quadrant / sextant and
 PNG round-trips, ANSI encode/decode fidelity, HTML/SVG export, GIF LZW verified
@@ -433,7 +447,7 @@ library and matcher, auto-levels and local contrast, the 8×16 atlas and mono
 banners, 3D renderer geometry and CSG, scene DSL parsing
 and placement, distance fields, tuner ordering, glyph atlases, gallery
 integrity, shape-mode behaviour, theme resolution, the MCP handler and
-resources, hand-built BMP fixtures, the GIF decoder (own frames exact, hand-built disposal/transparency/interlace fixtures), the sixel encoder against its decoder, kitty/iTerm2 framing and terminal detection, CP437 and SAUCE handling, wide-character widths, the FIGlet engine against 90 pyfiglet golden renders (plus parser edge cases: code-tagged glyphs, RTL, zipped fonts, layout fallbacks), diagram layout invariants (no overlapping boxes, every label placed, arrowheads present, zero unconnected junctions across 6 graphs × 4 directions × 5 styles), tables/trees/boxes, the art linter (detects, fixes idempotently, converts), linear-light + OKLab dithering (measured densities), procedural box-drawing rasterization, the agents installer (every target, idempotence, marked-section round-trips, isolated-home globals, MCP config merging), CLI end-to-end. Unit tests run on Ubuntu and Windows in CI.
+resources, hand-built BMP fixtures, the GIF decoder (own frames exact, hand-built disposal/transparency/interlace fixtures), the sixel encoder against its decoder, kitty/iTerm2 framing and terminal detection, CP437 and SAUCE handling, wide-character widths, the FIGlet engine against 90 pyfiglet golden renders (plus parser edge cases: code-tagged glyphs, RTL, zipped fonts, layout fallbacks), diagram layout invariants (no overlapping boxes, every label placed, arrowheads present, zero unconnected junctions across 6 graphs × 4 directions × 5 styles), tables/trees/boxes, the art linter (detects, fixes idempotently, converts), linear-light + OKLab dithering (measured densities), procedural box-drawing rasterization, the agents installer (every target, idempotence, marked-section round-trips, isolated-home globals, MCP config merging), the fx engine (crop bounds and zoom monotonicity per camera, reveals that finish byte-identical, ink-preserving particles, deterministic seeds, CRT scanline/glow measurements), CLI end-to-end. Unit tests run on Ubuntu and Windows in CI.
 `web/qa.html` drives every control of the UI in a real browser; `tools/qa.js`
 runs it unattended over the DevTools protocol (Node's built-in WebSocket, no
 dependencies) against headless Chrome/Edge and fails on any error — CI runs it
@@ -443,7 +457,7 @@ Pages rebuilds the showcase and docs from real renders on deploy.
 
 Layout: `src/core.js` (tone pipeline, 18 dither algorithms, palettes, filters,
 SDF 3D renderer), `src/artcodec.js` (encoders, decoders, shape matcher,
-rasterizer, exporters), `src/gif.js` (GIF89a encoder + decoder), `src/figlet.js` (FIGfont parser + smushing renderer), `src/figfonts.js` (15 bundled fonts), `src/diagram.js` (flowchart layout + tables/trees/boxes on a junction-aware canvas), `src/lint.js` (art linter, fixer, ASCII⇄Unicode), `src/symbols.js` (symbol
+rasterizer, exporters), `src/gif.js` (GIF89a encoder + decoder), `src/figlet.js` (FIGfont parser + smushing renderer), `src/figfonts.js` (15 bundled fonts), `src/diagram.js` (flowchart layout + tables/trees/boxes on a junction-aware canvas), `src/lint.js` (art linter, fixer, ASCII⇄Unicode), `src/fx.js` (cameras, reveals, particles, CRT post), `src/symbols.js` (symbol
 library + matcher), `src/scene.js` (2D DSL + 3D scene parser + distance
 fields), `src/tune.js` (auto-tune scoring and search) are pure and shared
 verbatim by the browser and Node; `src/jpeg.js` is the JPEG decoder, `src/term.js` the sixel / kitty / iTerm2 encoders and terminal detection. `src/imageio.js` is Node-only file I/O (PNG

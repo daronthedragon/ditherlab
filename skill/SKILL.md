@@ -93,21 +93,28 @@ Run every time, in order. Stop at the first step that resolves the task.
    `ditherlab gallery <name|tag>` for an exemplar and adapt it. Last resort:
    hand-draw following references/freehand.md and the theme's `freehand`
    rules, and say it is hand-drawn.
-6. **Video, webcam, GIF → animation**: `ditherlab play clip.mp4 -w 80 --mode
+6. **Motion on demand** ("animate it", "zoom into it", "matrix reveal", a
+   README hero): `ditherlab fx photo.jpg --preset crash-zoom -o out.gif` —
+   camera moves (ken-burns, crash-zoom, dolly-in, pull-back, vertigo,
+   handheld, keyframe paths), reveals (typewriter, scan, dissolve, matrix),
+   layers (glitch, rain, snow, stars, fireworks), `--crt` phosphor exports;
+   `.cast` for terminals, `.gif` for READMEs (references/motion.md).
+   MCP: `animate_art`.
+7. **Video, webcam, GIF → animation**: `ditherlab play clip.mp4 -w 80 --mode
    braille --fps 12 -o out.gif` (or no `-o` to play in the terminal;
    `--demo` for a test). Web UI: drop a video / webcam → **record gif**.
-7. **Identify or restyle pasted art**: `ditherlab decode art.txt -o out.png
+8. **Identify or restyle pasted art**: `ditherlab decode art.txt -o out.png
    --scale 4` (auto-detects ascii / braille / quadrant / sextant / ANSI;
    classic `.ans/.nfo` CP437 files are read transparently),
    look at the PNG, then re-encode with new options. `ditherlab render
    art.txt -o art.png` makes a picture of the art itself.
-8. **Dithered image file**: `ditherlab dither in.png -p gb -o out.png`
+9. **Dithered image file**: `ditherlab dither in.png -p gb -o out.png`
    (`-p auto:8` builds a palette from the image; `undither` reverses).
-9. **Exploring by eye** (a human is watching): `ditherlab tui photo.jpg` —
+10. **Exploring by eye** (a human is watching): `ditherlab tui photo.jpg` —
    keys cycle mode/width/algorithm/tone/palette/theme live; `e` prints the
    equivalent command, `q` quits and prints it. `ditherlab side a.txt b.txt
    --titles "before|after"` joins two arts for comparison.
-10. **Flowchart, pipeline, state machine, architecture sketch**: write it
+11. **Flowchart, pipeline, state machine, architecture sketch**: write it
     as Mermaid (`graph TD` / `LR`, `A[Start] --> B{Ok?}`, `B -->|yes| C`,
     shapes `[]` `()` `{}` `([])` `(( ))`, `-.->` `==>` `<-->`, `&`
     fan-out) or as plain `a -> b: label` lines, then `ditherlab diagram
@@ -115,19 +122,19 @@ Run every time, in order. Stop at the first step that resolves the task.
     is layered with orthogonal edges, proper junctions, arrowheads, labels,
     and loops; `--style ascii` when the destination font is unknown. Never
     hand-route arrows for more than three boxes (references/diagrams.md).
-11. **Table, tree, boxed note**: `ditherlab table data.csv|t.md|data.json
+12. **Table, tree, boxed note**: `ditherlab table data.csv|t.md|data.json
     [--style rounded|double|markdown|minimal]` (numbers right-align, wide
     characters are measured, `--max-width` wraps cells); `ditherlab tree
     outline.txt|dir|data.json` (`├──` / `└──`); `ditherlab box "text"
     --title … --style … --align center`.
-12. **Before shipping anything hand-drawn or pasted**: `ditherlab lint
+13. **Before shipping anything hand-drawn or pasted**: `ditherlab lint
     art.txt` — tabs, trailing space, BOM, zero-width and double-width
     characters, ragged framed rows, box-drawing junctions that do not
     connect. `--fix` applies the safe repairs (`--pad` equalizes widths,
     `--junctions` recomputes corners/tees); `--unicode` / `--ascii`
     convert line art between `+-|` and box-drawing characters. Exit code
     1 means fix it before pasting.
-13. **Nothing to hand**: `ditherlab demo [mode]`.
+14. **Nothing to hand**: `ditherlab demo [mode]`.
 
 ## Picking mode and width
 
@@ -220,6 +227,8 @@ $ ditherlab 3d sphere -w 46 --theme readme
   defaults, style-by-name workflow.
 - `references/terminal-graphics.md` — `term`/`show`: kitty, iTerm2, sixel
   protocols, when pixels beat characters, reading CP437 ANSI art.
+- `references/motion.md` — `fx`: cameras, reveals, particle layers, CRT,
+  keyframe paths, duration taste per medium, the Director tab.
 - `references/diagrams.md` — `diagram`: the Mermaid subset and `a -> b`
   syntax, styles, directions, how layout and routing work, what to do when
   a chart is too wide; `table`, `tree`, `box`, `figlet`, `lint`.

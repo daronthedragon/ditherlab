@@ -26,6 +26,7 @@
     <button role="tab" data-tab="decode">Decode</button>
     <button role="tab" data-tab="banner">Banner</button>
     <button role="tab" data-tab="diagram">Diagram</button>
+    <button role="tab" data-tab="director">Director</button>
     <button role="tab" data-tab="themes">Themes</button>
   </nav>
   <div class="right">
@@ -340,6 +341,32 @@
     <div class="status" id="dgInfo"></div>
   </section>
 
+  <section id="tab-director" class="tab" role="tabpanel">
+    <div class="toolbar">
+      <span class="hint">cinematic moves over the current source — every frame is real pipeline output</span>
+      <span class="spacer"></span>
+      <label class="inline">frames <input type="number" id="dxFrames" min="6" max="120" value="32"></label>
+      <label class="inline">fps <input type="number" id="dxFps" min="4" max="30" value="12"></label>
+      <label class="inline"><input type="checkbox" id="dxCrt"> CRT</label>
+      <button id="dxGif" title="export the animation as a GIF (rasterized with the mono atlas)">export gif</button>
+      <button id="dxWebm" title="record the animation to a WebM video (browser-native)">export webm</button>
+      <button id="dxCast" title="copy an asciinema v2 recording to the clipboard">copy .cast</button>
+    </div>
+    <div id="dxPresets" class="chips" aria-label="director presets"></div>
+    <div class="toolbar">
+      <label class="inline">camera <select id="dxCamera"></select></label>
+      <label class="inline">reveal <select id="dxReveal"></select></label>
+      <span id="dxFx" class="fxchips" aria-label="effect layers"></span>
+    </div>
+    <div class="stage" id="dxStage"><pre id="dxArt" aria-label="animation preview"></pre></div>
+    <div class="transport">
+      <button id="dxPlay" class="play" aria-label="play or pause">▶</button>
+      <input type="range" id="dxScrub" min="0" max="31" value="0" step="1" aria-label="scrub timeline">
+      <span id="dxTime" class="time">0 / 32</span>
+    </div>
+    <div class="status" id="dxInfo"></div>
+  </section>
+
   <section id="tab-themes" class="tab" role="tabpanel">
     <div class="toolbar">
       <span class="hint">Themes bundle tool settings with hand-drawing guidance. Agents apply them with <code>--theme</code> and teach themselves new ones with <code>ditherlab theme save</code>.</span>
@@ -351,6 +378,14 @@
 </main>
 
 <div id="toast" role="status" aria-live="polite"></div>
+  
+
+<div id="cmdk" hidden>
+    <div class="pal-box" role="dialog" aria-label="command palette">
+      <input type="text" id="palInput" placeholder="Type a command… (tabs, modes, themes, export)" autocomplete="off" spellcheck="false">
+      <div id="palList" role="listbox"></div>
+    </div>
+  </div>
 
 <script src="../src/core.js"></script>
 <script src="../src/font5x7.js"></script>
@@ -364,6 +399,7 @@
 <script src="../src/figfonts.js"></script>
 <script src="../src/diagram.js"></script>
 <script src="../src/lint.js"></script>
+<script src="../src/fx.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

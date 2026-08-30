@@ -41,10 +41,10 @@
   codec.MODES.forEach((m) => opt($("mode"), m));
   core.ALGORITHMS.forEach((a) => opt($("alg"), a));
   Object.keys(codec.CHARSETS).forEach((c) => opt($("charset"), c, c + "  " + codec.CHARSETS[c].trim().slice(0, 12)));
-  opt($("palette"), "", "truecolor (no palette)");
-  Object.keys(core.PALETTES).forEach((p) => opt($("palette"), p, p + " (" + core.PALETTES[p].length + ")"));
-  opt($("palette"), "auto", "auto — median cut + k-means");
-  opt($("palette"), "custom", "custom hex list ↓");
+  opt($("cmdk"), "", "truecolor (no palette)");
+  Object.keys(core.PALETTES).forEach((p) => opt($("cmdk"), p, p + " (" + core.PALETTES[p].length + ")"));
+  opt($("cmdk"), "auto", "auto — median cut + k-means");
+  opt($("cmdk"), "custom", "custom hex list ↓");
   codec.BANNER_STYLES.forEach((s) => opt($("bannerStyle"), s));
   core.SHAPES.forEach((s) => opt($("shape3d"), s));
   $("shape3d").value = "torus";
@@ -155,6 +155,7 @@
   }
 
   // ------------------------------------------------ render options
+  function setS(key, value) { S[key] = value; reflectUI(); schedule(); }
   function artOpts() {
     return {
       mode: S.mode, width: S.width, aspect: S.aspect, alg: S.alg, strength: S.strength, threshold: S.threshold,
@@ -483,6 +484,150 @@
   $("dgCopy").addEventListener("click", () => copyText(lastDg, $("dgCopy")));
   $("dgUse").addEventListener("click", () => { if (!lastDg) return; const img = codec.rasterize(lastDg, { scale: 2, font: "mono" }); stopMotion(); setImage(img, $("dgKind").value); document.querySelector('#tabs button[data-tab="art"]').click(); });
   renderDiagram();
+
+  // ------------------------------------------------ director (fx over the current source)
+  const DX = { arts: [], playing: false, timer: null, i: 0 };
+  function dxSource() { return image || core.demoImage(360, 360); }
+  function dxSettings() {
+    const fx = Array.from(document.querySelectorAll("#dxFx button.on")).map((b) => b.dataset.fx);
+    return { camera: $("dxCamera").value, reveal: $("dxReveal").value, fx, frames: Math.max(6, Math.min(120, +$("dxFrames").value || 32)), fps: Math.max(4, Math.min(30, +$("dxFps").value || 12)) };
+  }
+  function dxCli() {
+    const s = dxSettings();
+    let c = "ditherlab fx" + (image ? " photo.jpg" : " --demo") + " -w " + Math.min(S.width, 72);
+    if (s.camera && s.camera !== "none") c += " --camera " + s.camera;
+    if (s.reveal) c += " --reveal " + s.reveal;
+    if (s.fx.length) c += " --fx " + s.fx.join(",");
+    return c + " --frames " + s.frames + " --fps " + s.fps + " -o out.gif";
+  }
+  let dxPending = null;
+  function dxRebuildNow() {
+      const s = dxSettings();
+      const src = dxSource();
+      const opts = artOpts(); opts.width = Math.min(S.width, 72); delete opts.maxRows;
+      try {
+        DX.arts = Fx.frames({ camera: s.camera === "none" ? null : s.camera, reveal: s.reveal || null, fx: s.fx, frames: s.frames, seed: 7 },
+          (tf) => finish(codec.render(tf(src), opts)));
+      } catch (e) { $("dxArt").textContent = "error: " + e.message; return; }
+      $("dxScrub").max = String(DX.arts.length - 1);
+      DX.i = Math.min(DX.i, DX.arts.length - 1);
+      dxShow(DX.i);
+      $("dxInfo").innerHTML = "<code>" + escapeHtml(dxCli()) + "</code>";
+  }
+  function dxRebuild() { clearTimeout(dxPending); dxPending = setTimeout(dxRebuildNow, 120); }
+  function dxShow(i) {
+    DX.i = i;
+    const art = DX.arts[i] || "";
+    const pre = $("dxArt");
+    if (/\x1b\[/.test(art)) pre.innerHTML = ansiToHtml(art); else pre.textContent = art;
+    $("dxScrub").value = String(i);
+    $("dxTime").textContent = (i + 1) + " / " + DX.arts.length;
+  }
+  function dxStop() { DX.playing = false; clearInterval(DX.timer); $("dxPlay").textContent = "▶"; }
+  function dxPlay() {
+    if (DX.playing) { dxStop(); return; }
+    if (!DX.arts.length) return;
+    DX.playing = true; $("dxPlay").textContent = "⏸";
+    DX.timer = setInterval(() => { dxShow((DX.i + 1) % DX.arts.length); }, Math.round(1000 / dxSettings().fps));
+  }
+  // populate controls
+  {
+    const camSel = $("dxCamera");
+    opt(camSel, "none"); for (const n of Fx.CAMERA_NAMES) opt(camSel, n);
+    camSel.value = "ken-burns";
+    const revSel = $("dxReveal");
+    opt(revSel, ""); for (const n of Fx.REVEAL_NAMES) opt(revSel, n);
+    const fxWrap = $("dxFx");
+    for (const n of ["glitch"].concat(Fx.PARTICLE_NAMES)) { const b = document.createElement("button"); b.type = "button"; b.dataset.fx = n; b.textContent = n; b.addEventListener("click", () => { b.classList.toggle("on"); dxRebuild(); }); fxWrap.appendChild(b); }
+    const chips = $("dxPresets");
+    for (const [name, p] of Object.entries(Fx.PRESETS)) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = name;
+      b.addEventListener("click", () => {
+        chips.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+        camSel.value = p.camera || "none"; revSel.value = p.reveal || "";
+        fxWrap.querySelectorAll("button").forEach((x) => x.classList.toggle("on", (p.fx || "").split(",").includes(x.dataset.fx)));
+        dxRebuild();
+      });
+      chips.appendChild(b);
+    }
+  }
+  for (const id of ["dxCamera", "dxReveal", "dxFrames", "dxFps"]) $(id).addEventListener("input", () => { document.querySelectorAll("#dxPresets button").forEach((x) => x.classList.remove("on")); dxRebuild(); });
+  $("dxCrt").addEventListener("change", () => $("dxStage").classList.toggle("crt", $("dxCrt").checked));
+  $("dxScrub").addEventListener("input", () => { dxStop(); dxShow(+$("dxScrub").value); });
+  $("dxPlay").addEventListener("click", dxPlay);
+  $("dxGif").addEventListener("click", () => {
+    if (!DX.arts.length) return;
+    const imgs = DX.arts.map((a) => { const cv = artToCanvas(a, { size: 12 }); const ctx = cv.getContext("2d"); const d = ctx.getImageData(0, 0, cv.width, cv.height); return { data: d.data, width: d.width, height: d.height }; });
+    const gif = Gif.fromImages(imgs, { delay: Math.round(100 / dxSettings().fps), maxColors: 64 });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([gif], { type: "image/gif" })); a.download = "director.gif"; a.click();
+    toast("director.gif — " + DX.arts.length + " frames");
+  });
+  $("dxWebm").addEventListener("click", async () => {
+    if (!DX.arts.length) return;
+    try {
+      const first = artToCanvas(DX.arts[0], { size: 12 });
+      const cv = document.createElement("canvas"); cv.width = first.width; cv.height = first.height;
+      const ctx = cv.getContext("2d");
+      const fps = dxSettings().fps;
+      const stream = cv.captureStream(fps);
+      const rec = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9") ? "video/webm;codecs=vp9" : "video/webm" });
+      const parts = [];
+      rec.ondataavailable = (e) => parts.push(e.data);
+      const done = new Promise((res) => { rec.onstop = res; });
+      rec.start();
+      for (let k = 0; k < DX.arts.length; k++) {
+        const f = artToCanvas(DX.arts[k], { size: 12 });
+        ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(f, 0, 0);
+        await new Promise((r) => setTimeout(r, 1000 / fps));
+      }
+      rec.stop(); await done;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob(parts, { type: "video/webm" })); a.download = "director.webm"; a.click();
+      toast("director.webm — " + DX.arts.length + " frames @ " + fps + " fps");
+    } catch (e) { toast("webm recording not available here (" + (e.message || e) + ") — use export gif"); }
+  });
+  $("dxCast").addEventListener("click", () => {
+    if (!DX.arts.length) return;
+    const fps = dxSettings().fps;
+    const plain = DX.arts.map((a) => codec.stripAnsi(a));
+    const firstLines = plain[0].split("\n");
+    const header = { version: 2, width: Math.max.apply(null, firstLines.map((l) => [...l].length)), height: firstLines.length, timestamp: Math.floor(Date.now() / 1000), title: "ditherlab director" };
+    const lines = [JSON.stringify(header), JSON.stringify([0, "o", "\u001b[?25l\u001b[2J"])];
+    plain.forEach((f, i) => lines.push(JSON.stringify([+(i / fps).toFixed(3), "o", "\u001b[H" + f.replace(/\n/g, "\r\n") + "\r\n"])));
+    copyText(lines.join("\n"), $("dxCast"), "copied!");
+  });
+
+  // ------------------------------------------------ command palette (Ctrl+K)
+  const PAL_ACTIONS = [];
+  function palAction(label, k, run) { PAL_ACTIONS.push({ label, k, run }); }
+  for (const t of ["art", "compare", "image", "scene", "3d", "decode", "banner", "diagram", "director", "themes"]) palAction("Go to " + t, "tab", () => document.querySelector('#tabs button[data-tab="' + t + '"]').click());
+  for (const m of codec.MODES) palAction("Mode: " + m, "mode", () => { setS("mode", m); });
+  for (const a of core.ALGORITHMS) palAction("Algorithm: " + a, "alg", () => { setS("alg", a); });
+  palAction("Toggle light / dark", "theme", () => $("themeBtn").click());
+  palAction("Copy art", "copy", () => $("copyBtn") && $("copyBtn").click());
+  palAction("Copy CLI command", "copy", () => $("copyCli") && $("copyCli").click());
+  let palSel = 0, palShown = [];
+  function palRender(q) {
+    q = q.toLowerCase();
+    palShown = PAL_ACTIONS.filter((a) => a.label.toLowerCase().includes(q)).slice(0, 12);
+    palSel = Math.min(palSel, Math.max(0, palShown.length - 1));
+    $("palList").innerHTML = palShown.map((a, i) => '<div class="item' + (i === palSel ? " sel" : "") + '" data-i="' + i + '"><span>' + escapeHtml(a.label) + '</span><span class="k">' + a.k + "</span></div>").join("");
+    for (const el of $("palList").children) el.addEventListener("click", () => { palRun(+el.dataset.i); });
+  }
+  function palOpen() { $("cmdk").hidden = false; $("palInput").value = ""; palSel = 0; palRender(""); $("palInput").focus(); }
+  function palClose() { $("cmdk").hidden = true; }
+  function palRun(i) { const a = palShown[i]; palClose(); if (a) a.run(); }
+  $("palInput").addEventListener("input", () => { palSel = 0; palRender($("palInput").value); });
+  $("palInput").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { palSel = Math.min(palSel + 1, palShown.length - 1); palRender($("palInput").value); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { palSel = Math.max(palSel - 1, 0); palRender($("palInput").value); e.preventDefault(); }
+    else if (e.key === "Enter") palRun(palSel);
+    else if (e.key === "Escape") palClose();
+  });
+  $("cmdk").addEventListener("click", (e) => { if (e.target === $("cmdk")) palClose(); });
+  window.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("cmdk").hidden ? palOpen() : palClose(); } });
 
   // ------------------------------------------------ tabs
   for (const btn of document.querySelectorAll("#tabs button")) {
@@ -904,7 +1049,7 @@
   }
 
   // ------------------------------------------------ go
-  window.__ditherlab = { render, renderImage, renderBanner, doDecode, renderCompare, render3d, renderThemes, renderScene, renderDiagram, fontAtlas, state: S, applyPreset, artOpts, cliCommand, core, codec, scene: Scene, tune: Tune, diagram: Diagram, lint: Lint, figlet: Figlet, setImage, themesReady: () => themesReady };
+  window.__ditherlab = { render, renderImage, renderBanner, doDecode, renderCompare, render3d, renderThemes, renderScene, renderDiagram, dxRebuildNow, dxState: DX, fontAtlas, state: S, applyPreset, artOpts, cliCommand, core, codec, scene: Scene, tune: Tune, diagram: Diagram, lint: Lint, figlet: Figlet, setImage, themesReady: () => themesReady };
   decodeState();
   syncAll();
   $("art").style.fontSize = $("zoom").value + "px";

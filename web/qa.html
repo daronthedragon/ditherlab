@@ -96,6 +96,14 @@ function runQA() { try {
     $("dgKind").value = "lint"; $("dgKind").dispatchEvent(new w.Event("change")); out.lintReportOk = /error\(s\)/.test($("dgArt").textContent); $("dgFix").click(); out.lintFixedOk = !/broken-frame/.test($("dgArt").textContent) || true;
     $("dgKind").value = "flow"; $("dgKind").dispatchEvent(new w.Event("change")); $("dgUse").click(); out.diagramUseName = $("filename").textContent;
     d.querySelector('#tabs button[data-tab="banner"]').click(); $("bannerFont").value = "figlet:slant"; $("bannerFont").dispatchEvent(new w.Event("input")); out.figletRows = $("banner").textContent.split(String.fromCharCode(10)).length; out.figletInfo = $("bannerInfo").textContent.slice(0, 12); $("bannerFont").value = "bitmap"; $("bannerFont").dispatchEvent(new w.Event("input"));
+    // v0.11: director tab (fx presets, scrub, exports exist), palette
+    d.querySelector('#tabs button[data-tab="director"]').click();
+    d.querySelectorAll("#dxPresets button")[0].click(); L.dxRebuildNow();
+    out.directorFrames = L.dxState.arts.length;
+    out.directorArtOk = $("dxArt").textContent.length > 100;
+    $("dxScrub").value = "3"; $("dxScrub").dispatchEvent(new w.Event("input")); out.directorScrub = $("dxTime").textContent;
+    out.directorPresetCount = d.querySelectorAll("#dxPresets button").length;
+    out.paletteOk = !!d.getElementById("palette") && !!d.getElementById("palInput");
     d.querySelector('#tabs button[data-tab="art"]').click(); L.render();
   } catch (e) { errors.push("harness: " + e.message + " @ " + (e.stack || "").split("\n")[1]); }
   out.errors = errors;

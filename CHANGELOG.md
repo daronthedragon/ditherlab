@@ -3,6 +3,23 @@
 All notable changes. Versions are tags on `main`; every entry was verified by
 `node --test`, the browser QA, and (from 0.7) `tools/packcheck.js` in CI.
 
+## 0.11.0
+- **`ditherlab fx` — cinematic motion engine** (`src/fx.js`): camera moves as
+  real time-varying crops (ken-burns, crash-zoom, dolly-in, pull-back, pan,
+  tilt, handheld, vertigo, keyframe paths), reveals (typewriter, scan,
+  dissolve, matrix — tested to finish byte-identical to the plain render),
+  particle layers (rain/snow/stars in empty cells, fireworks over the ink),
+  seeded glitch bursts, one-word presets (boot, finale, …); `--crt` phosphor
+  post (scanlines + glow + vignette) on GIF exports; `--art` animates
+  existing art, `--shape --spin-3d` orbits real 3D; deterministic per seed.
+- **Director tab** in the web UI: the same engine with preset chips, a
+  timeline scrubber, live playback, CRT toggle, and exports — GIF, WebM
+  (browser MediaRecorder, still zero-dep), asciinema `.cast` to clipboard.
+- UI/UX pass: command palette (Ctrl+K — tabs, modes, algorithms, actions),
+  themed selection/caret/scrollbars, tabular numerals, a single authored
+  tab-arrival motion honoring prefers-reduced-motion, CRT stage overlay.
+- MCP: `animate_art` tool (21 tools). Skill: references/motion.md. 96 tests.
+
 ## 0.10.0
 - **Any agent, not one vendor**: `ditherlab agents` wires the tool into whatever
   agent you use. `agents install <name|all>` writes a generated instructions

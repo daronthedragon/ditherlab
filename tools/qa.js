@@ -84,9 +84,9 @@ async function main() {
     if (r.fatal) bad.push("fatal: " + r.fatal);
     if (r.errors && r.errors.length) bad.push("errors: " + JSON.stringify(r.errors));
     for (const k of ["modes", "algs", "presets"]) for (const [n, v] of Object.entries(r[k] || {})) if (v !== "ok") bad.push(k + "." + n + " = " + v);
-    const expectTrue = ["initialIsBraille", "statusCli", "svgExport", "htmlExport", "customCharsetOnly", "shapeOk", "framed", "sceneRocketOk", "text3dOk", "exactShapeOk", "symbolsMonoOk", "toneArtOk", "paletteRowVisibleOnImageTab", "diagramFlowOk", "diagramAsciiOnly", "diagramTableOk", "diagramTreeOk", "lintReportOk"];
+    const expectTrue = ["initialIsBraille", "statusCli", "svgExport", "htmlExport", "customCharsetOnly", "shapeOk", "framed", "sceneRocketOk", "text3dOk", "exactShapeOk", "symbolsMonoOk", "toneArtOk", "paletteRowVisibleOnImageTab", "diagramFlowOk", "diagramAsciiOnly", "diagramTableOk", "diagramTreeOk", "lintReportOk", "directorArtOk", "paletteOk"];
     for (const k of expectTrue) if (r[k] !== true) bad.push(k + " = " + JSON.stringify(r[k]));
-    const summary = { modes: Object.keys(r.modes || {}).length, algs: Object.keys(r.algs || {}).length, presets: Object.keys(r.presets || {}).length, compareCards: r.compareCards, themeCards: r.themeCards, atlasGlyphs: r.atlasGlyphs, tuneBest: r.tuneBest, figletRows: r.figletRows, diagramUse: r.diagramUseName, errors: r.errors };
+    const summary = { modes: Object.keys(r.modes || {}).length, algs: Object.keys(r.algs || {}).length, presets: Object.keys(r.presets || {}).length, compareCards: r.compareCards, themeCards: r.themeCards, atlasGlyphs: r.atlasGlyphs, tuneBest: r.tuneBest, figletRows: r.figletRows, diagramUse: r.diagramUseName, directorFrames: r.directorFrames, errors: r.errors };
     console.log("qa report:", JSON.stringify(summary));
     if (bad.length) { console.log("qa FAILED:\n  " + bad.join("\n  ")); exitCode = 1; } else { console.log("qa PASSED (" + browser.split(/[\\/]/).pop() + ")"); exitCode = 0; }
   } catch (e) {

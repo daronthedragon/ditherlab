@@ -16,6 +16,7 @@ const Figlet = require("../src/figlet.js");
 Figlet.registerAll(require("../src/figfonts.js"));
 const Diagram = require("../src/diagram.js");
 const Lint = require("../src/lint.js");
+const Fx = require("../src/fx.js");
 
 const HELP = `ditherlab — dithering & ASCII art, both directions
 
@@ -55,6 +56,12 @@ Usage:
   ditherlab info                         list modes, algorithms, charsets, palettes, glyph densities
   ditherlab serve [port]                 open the local web UI
   ditherlab mcp                          run as an MCP server over stdio (works with any MCP client)
+  ditherlab fx [image] [options]         cinematic motion: camera moves over the art + effects, animated
+                                         --preset ${Object.keys(Fx.PRESETS).join(" ")}
+                                         --camera ${Fx.CAMERA_NAMES.join("|")} or "0:0.5,0.5,1; 1:0.6,0.4,2.4" keyframes
+                                         --reveal typewriter|scan|dissolve|matrix   --fx glitch,rain,snow,stars,fireworks
+                                         --art file.txt animates existing art; --demo; 3d: --shape torus --spin-3d
+                                         -o out.gif|.cast|.txt (or play in the terminal); --crt on .gif/.png exports
   ditherlab agents                       wire ANY agent to this tool: status table, or
     agents install <name|all>            write the instructions where that agent reads them —
                                          agentsmd (AGENTS.md: Codex/Jules/Amp/opencode/…), claude (full skill),
@@ -130,8 +137,8 @@ function fail(msg) {
 function parseArgs(argv) {
   const opts = { _: [] };
   const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help", f: "font" };
-  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip", "linear", "oklab", "list", "center", "right", "fix", "pad", "junctions", "strict", "ascii", "unicode", "no-header", "rules", "no-title", "global", "write", "all"]);
-  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate", "tabs", "max-width", "padding", "margin"]);
+  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip", "linear", "oklab", "list", "center", "right", "fix", "pad", "junctions", "strict", "ascii", "unicode", "no-header", "rules", "no-title", "global", "write", "all", "crt", "spin-3d"]);
+  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate", "tabs", "max-width", "padding", "margin", "intensity"]);
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
     if (a === "--") { opts._.push(...argv.slice(i + 1)); break; }
@@ -267,7 +274,7 @@ async function playFrames(nextFrame, opts, mode) {
   for (;;) {
     const img = await nextFrame(n);
     if (!img) break;
-    const art = decorate(codec.render(img, ropts), opts);
+    const art = img.__art !== undefined ? decorate(img.__art, opts) : decorate(codec.render(img, ropts), opts);
     if (ext === ".gif") gifFrames.push(codec.rasterize(art, { scale: opts.scale || 2, paper: opts.paper, font: opts.font || "mono", atlas: loadAtlas(opts) }));
     else if (ext === ".cast") textFrames.push(art);
     else if (ext) textFrames.push(ext === ".txt" ? codec.stripAnsi(art) : art);
@@ -283,7 +290,8 @@ async function playFrames(nextFrame, opts, mode) {
   if (!ext) { process.stdout.write("\x1b[?25h"); return n; }
   if (ext === ".gif") {
     if (!gifFrames.length) fail("no frames");
-    const gif = Gif.fromImages(gifFrames, { delay, loop: 0 });
+    const frames2 = opts.crt ? gifFrames.map((f) => Fx.crt(f)) : gifFrames;
+    const gif = Gif.fromImages(frames2, { delay, loop: 0 });
     fs.writeFileSync(out, gif);
     process.stderr.write("wrote " + out + " (" + gifFrames.length + " frames, " + gifFrames[0].width + "x" + gifFrames[0].height + ", " + (gif.length / 1024).toFixed(0) + " KB)\n");
   } else if (ext === ".cast") {
@@ -720,6 +728,41 @@ async function main() {
     const dens = codec.glyphTable().slice().sort((a, b) => a.ink - b.ink).map((g) => g.ch + ":" + g.ink);
     lines.push("glyph ink (5x7 font, least→most, of 35 px): " + dens.join(" "));
     process.stdout.write(lines.join("\n") + "\n");
+    return;
+  }
+
+  if (cmd === "fx") {
+    const ropts = renderOpts(opts, opts.mode);
+    if (!ropts.width) ropts.width = 64;
+    const preset = opts.preset ? Fx.PRESETS[opts.preset] : null;
+    if (opts.preset && !preset) fail("unknown preset: " + opts.preset + " (have: " + Object.keys(Fx.PRESETS).join(", ") + ")");
+    const fopts = Object.assign({}, preset || {}, {
+      frames: opts.frames || 36,
+      seed: opts.seed,
+      intensity: opts.intensity,
+    });
+    if (opts.camera) fopts.camera = opts.camera;
+    if (opts.reveal) fopts.reveal = opts.reveal;
+    if (opts.fx) fopts.fx = opts.fx;
+    if (!fopts.camera && !fopts.reveal && !fopts.fx) fopts.camera = "ken-burns";
+    let renderFrame;
+    if (opts.art) {
+      const art = io.readArt(opts.art).text.replace(/\s+$/, "");
+      renderFrame = () => art;
+    } else if (opts.shape || opts["spin-3d"]) {
+      renderFrame = (tf, t) => {
+        const img = core.render3d({ shape: opts.shape || "torus", rx: (opts.rx || 0.6) + (opts["spin-3d"] ? 0 : 0), ry: (opts.ry || 0) + (opts["spin-3d"] ? t * Math.PI * 2 : 0), zoom: opts.zoom, width: 220, height: 220 });
+        return renderFit(tf(img), Object.assign({}, ropts, { mode: ropts.mode || "braille" }));
+      };
+    } else {
+      const src = opts.demo || !opts._[0] ? core.demoImage(360, 360) : io.loadImage(opts._[0]);
+      const base = core.orient(src, opts);
+      renderFrame = (tf) => renderFit(tf(base), ropts);
+    }
+    const fps = opts.fps || 12;
+    const arts = Fx.frames(fopts, renderFrame);
+    let i = 0;
+    await playFrames(async () => (i < arts.length ? null : null) || (i < arts.length ? { __art: arts[i++] } : null), Object.assign({}, opts, { fps }), "fx");
     return;
   }
 

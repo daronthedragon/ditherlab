@@ -17,6 +17,8 @@ const Figlet = require("./figlet.js");
 Figlet.registerAll(require("./figfonts.js"));
 const Diagram = require("./diagram.js");
 const Lint = require("./lint.js");
+const Fx = require("./fx.js");
+const Gif = require("./gif.js");
 const GALLERY = path.join(__dirname, "..", "skill", "gallery.json");
 const REFS = path.join(__dirname, "..", "skill", "references");
 const VERSION = require("../package.json").version;
@@ -83,6 +85,20 @@ const TOOLS = [
         frame: { type: "string", enum: Object.keys(codec.FRAMES) }, title: { type: "string" },
       },
     },
+  },
+  {
+    name: "animate_art",
+    description: "Cinematic motion over an image or the demo scene: camera moves (ken-burns, crash-zoom, dolly-in, pull-back, pan, tilt, handheld, vertigo, or 't:x,y,zoom' keyframes), reveals (typewriter, scan, dissolve, matrix), effect layers (glitch, rain, snow, stars, fireworks), or a one-word preset. Writes an animated GIF (out_path .gif), an asciinema .cast, or returns the frames as form-feed-separated text. Every frame is real dithered output.",
+    inputSchema: { type: "object", properties: {
+      image_path: { type: "string", description: "Source image; omit for the built-in demo scene." },
+      preset: { type: "string", enum: Object.keys(Fx.PRESETS) },
+      camera: { type: "string", description: "Camera name or keyframe path '0:0.5,0.5,1; 1:0.6,0.4,2.4'." },
+      reveal: { type: "string", enum: Fx.REVEAL_NAMES },
+      fx: { type: "string", description: "Comma list: glitch, rain, snow, stars, fireworks." },
+      mode: { type: "string" }, width: { type: "integer" }, frames: { type: "integer" }, fps: { type: "integer" },
+      crt: { type: "boolean", description: "CRT post (scanlines + glow) on GIF output." },
+      out_path: { type: "string", description: ".gif or .cast or .txt; omit to get the text frames inline." },
+    } },
   },
   {
     name: "figlet",
@@ -252,6 +268,33 @@ function call(name, a) {
       const art = codec.renderBanner(a.text, { style: a.style, scale: a.scale, char: a.char, font: a.font });
       return [text(finish(art, a))];
     }
+    case "animate_art": {
+      const src = a.image_path ? io.loadImage(a.image_path) : core.demoImage(360, 360);
+      const preset = a.preset ? Fx.PRESETS[a.preset] : {};
+      const fopts = Object.assign({}, preset, { frames: a.frames || 24 });
+      if (a.camera) fopts.camera = a.camera;
+      if (a.reveal) fopts.reveal = a.reveal;
+      if (a.fx) fopts.fx = a.fx;
+      if (!fopts.camera && !fopts.reveal && !fopts.fx) fopts.camera = "ken-burns";
+      const ropts = { mode: a.mode || "braille", width: a.width || 64 };
+      const arts = Fx.frames(fopts, (tf) => codec.render(tf(src), ropts));
+      const fps = a.fps || 12;
+      if (a.out_path && a.out_path.endsWith(".gif")) {
+        let imgs = arts.map((art) => codec.rasterize(art, { scale: 2, font: "mono" }));
+        if (a.crt) imgs = imgs.map((f) => Fx.crt(f));
+        fs.writeFileSync(a.out_path, Gif.fromImages(imgs, { delay: Math.round(100 / fps), loop: 0 }));
+        return [text("wrote " + a.out_path + " (" + arts.length + " frames @ " + fps + " fps, " + imgs[0].width + "x" + imgs[0].height + ")")];
+      }
+      if (a.out_path && a.out_path.endsWith(".cast")) {
+        const first = arts[0].split("\n");
+        const lines = [JSON.stringify({ version: 2, width: Math.max(...first.map((l) => [...l].length)), height: first.length, title: "ditherlab animate_art" }), JSON.stringify([0, "o", "\u001b[?25l\u001b[2J"])];
+        arts.forEach((f, i) => lines.push(JSON.stringify([+(i / fps).toFixed(3), "o", "\u001b[H" + f.replace(/\n/g, "\r\n") + "\r\n"])));
+        fs.writeFileSync(a.out_path, lines.join("\n") + "\n");
+        return [text("wrote " + a.out_path + " (asciinema v2, " + arts.length + " frames)")];
+      }
+      if (a.out_path) { fs.writeFileSync(a.out_path, arts.join("\n\f\n") + "\n"); return [text("wrote " + a.out_path + " (" + arts.length + " text frames)")]; }
+      return [text(arts.join("\n\f\n"))];
+    }
     case "figlet": {
       if (a.list) return [text(Figlet.names().map((n) => n + " (" + Figlet.font(n).height + " rows)").join("\n"))];
       let font;
@@ -375,7 +418,7 @@ function handle(req) {
       protocolVersion: (params && params.protocolVersion) || "2024-11-05",
       capabilities: { tools: {}, resources: {}, prompts: {} },
       serverInfo: { name: "ditherlab", version: VERSION },
-      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; score_art to check an attempt; draw_scene to build a subject from geometry; use mode 'symbols' for the highest-fidelity terminal output; render_3d (primitives, CSG scenes, extruded text) for 3D; banner/figlet for text headers; diagram for flowcharts (Mermaid in, box-drawing out), table/tree/box for structured text, lint_art before shipping anything hand-drawn; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
+      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; score_art to check an attempt; draw_scene to build a subject from geometry; use mode 'symbols' for the highest-fidelity terminal output; render_3d (primitives, CSG scenes, extruded text) for 3D; banner/figlet for text headers; animate_art for cinematic motion (camera moves, reveals, glitch/particles) as GIF/cast; diagram for flowcharts (Mermaid in, box-drawing out), table/tree/box for structured text, lint_art before shipping anything hand-drawn; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
     });
   }
   if (method === "notifications/initialized" || (method && method.startsWith("notifications/"))) return;
