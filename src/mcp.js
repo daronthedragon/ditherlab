@@ -19,6 +19,7 @@ const Diagram = require("./diagram.js");
 const Lint = require("./lint.js");
 const Fx = require("./fx.js");
 const TextViz = require("./textviz.js");
+const Gen = require("./gen.js");
 const Gif = require("./gif.js");
 const GALLERY = path.join(__dirname, "..", "skill", "gallery.json");
 const REFS = path.join(__dirname, "..", "skill", "references");
@@ -110,6 +111,22 @@ const TOOLS = [
     name: "diagram",
     description: "Diagrams → text art, auto-detected from Mermaid: flowcharts (graph TD/LR; A[Start] --> B{Decide?}; shapes; -.-> ==> <-->; & fan-out; subgraph…end drawn as labeled containers) or plain 'a -> b: label' lines; sequence diagrams (sequenceDiagram; A->>B: msg; -->>; -x; -); notes; loop/alt/opt/par; activate; autonumber); state diagrams (stateDiagram-v2, [*]); timeline; mindmap (mirrored horizontal tree). Layered layout, correct box-drawing junctions. Use instead of hand-drawing any of these.",
     inputSchema: { type: "object", required: ["source"], properties: { source: { type: "string" }, style: { type: "string", enum: ["single", "rounded", "double", "heavy", "ascii", "shadow", "sketch"], description: "ascii = +-| only (safest everywhere); shadow = ▒ drop shadows; sketch = hand-drawn look." }, direction: { type: "string", enum: ["TB", "LR", "BT", "RL"], description: "Flowcharts: overrides the graph's own direction." }, color: { type: "boolean", description: "ANSI per-node colors (terminals only)." } } },
+  },
+  {
+    name: "generate_art",
+    description: "Generative art from nothing — seeded and reproducible: truchet (10 PRINT tile fields, arc/block/pipe tilesets), maze (perfect maze, box-drawing, optional solved path), attractor (de Jong strange attractor — stunning in braille), plant (L-system tree), plasma (value-noise clouds), automaton (elementary CA, rule 0–255), rose (rhodonea / Lissajous curves). Image kinds render through any mode (braille default). Use when asked for 'something cool', screensaver art, posters, or abstract/unique pieces.",
+    inputSchema: { type: "object", required: ["kind"], properties: {
+      kind: { type: "string", enum: ["truchet", "maze", "attractor", "plant", "plasma", "automaton", "rose"] },
+      seed: { type: "integer", description: "Same seed → same piece." },
+      mode: { type: "string", description: "Render mode for image kinds (braille, ascii, blocks, half, flow, hatch, stipple…)." },
+      width: { type: "integer" }, rows: { type: "integer" },
+      tiles: { type: "string", enum: ["classic", "arcs", "blocks", "pipes", "ascii"], description: "truchet tileset." },
+      solve: { type: "boolean", description: "maze: draw the solution path." },
+      params: { type: "string", description: "attractor: a,b,c,d numbers." },
+      rule: { type: "integer", description: "automaton: 0–255 (30, 90, 110…)." },
+      depth: { type: "integer", description: "plant: 3–6." },
+      n: { type: "integer", description: "rose petals numerator." }, d: { type: "integer", description: "rose denominator." },
+    } },
   },
   {
     name: "chart",
@@ -317,6 +334,12 @@ function call(name, a) {
       return [text(Diagram.render(a.source, { style: a.style || "single", direction: a.direction, color: !!a.color }))];
     }
     case "chart": return [text(TextViz.chart(a.data, { dir: a.dir, spark: !!a.spark, sorted: !!a.sorted, width: a.width, height: a.height }))];
+    case "generate_art": {
+      const r = Gen.run(a.kind, { seed: a.seed, width: a.width, rows: a.rows, tiles: a.tiles, solve: !!a.solve, params: a.params, rule: a.rule, depth: a.depth, n: a.n, d: a.d });
+      if (r.text) return [text(r.text + (r.meta ? "\n" + JSON.stringify(r.meta) : ""))];
+      const art = codec.render(r.image, { mode: a.mode || "braille", width: a.width || 64 });
+      return [text(art + (r.meta ? "\n" + JSON.stringify(r.meta) : ""))];
+    }
     case "table": return [text(Diagram.table(a.data, { style: a.style || "single", header: a.header, align: a.align, maxWidth: a.max_width, title: a.title }))];
     case "tree": {
       let input = a.data;
@@ -432,7 +455,7 @@ function handle(req) {
       protocolVersion: (params && params.protocolVersion) || "2024-11-05",
       capabilities: { tools: {}, resources: {}, prompts: {} },
       serverInfo: { name: "ditherlab", version: VERSION },
-      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; score_art to check an attempt; draw_scene to build a subject from geometry; use mode 'symbols' for the highest-fidelity terminal output; render_3d (primitives, CSG scenes, extruded text) for 3D; banner/figlet for text headers; animate_art for cinematic motion (camera moves, reveals, glitch/particles) as GIF/cast; diagram for flowcharts/sequence/state/timeline/mindmaps (Mermaid in, box-drawing out; subgraph containers; shadow/sketch/color styles), chart for bar/column/spark charts, table/tree/box for structured text, lint_art before shipping anything hand-drawn; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
+      instructions: "Generate real ASCII/braille/ANSI art instead of hand-typing it. list_themes for style guidance; render_text_art for images; auto_tune when unsure of settings; score_art to check an attempt; draw_scene to build a subject from geometry; use mode 'symbols' for the highest-fidelity terminal output; render_3d (primitives, CSG scenes, extruded text) for 3D; banner/figlet for text headers; animate_art for cinematic motion (camera moves, reveals, glitch/particles) as GIF/cast; diagram for flowcharts/sequence/state/timeline/mindmaps (Mermaid in, box-drawing out; subgraph containers; shadow/sketch/color styles), chart for bar/column/spark charts, generate_art for seeded generative pieces (attractors, mazes, L-system plants, truchet, plasma, automata, rose curves) and modes flow/hatch/stipple for structure-following strokes, engraving, and stippling, table/tree/box for structured text, lint_art before shipping anything hand-drawn; gallery for small hand-drawn exemplars; decode_art to see what pasted art depicts; resources ditherlab://references/* hold the technique notes.",
     });
   }
   if (method === "notifications/initialized" || (method && method.startsWith("notifications/"))) return;

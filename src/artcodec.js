@@ -1154,7 +1154,7 @@ const ArtCodec = (() => {
   }
 
   // Mode dispatcher shared by CLI and web UI.
-  const MODES = ["ascii", "shape", "braille", "blocks", "half", "quadrant", "sextant", "ansi", "symbols", "color", "edge"];
+  const MODES = ["ascii", "shape", "braille", "blocks", "half", "quadrant", "sextant", "ansi", "symbols", "color", "edge", "flow", "hatch", "stipple"];
   const MODE_INFO = {
     ascii: "character ramp, 1 cell per char",
     shape: "glyph shape matching — strokes follow the image's edges",
@@ -1167,10 +1167,170 @@ const ArtCodec = (() => {
     symbols: "per-cell symbol matching (blocks, shapes, braille) with fg+bg color — highest terminal fidelity; --mono for text-only",
     color: "ramp characters with truecolor foreground",
     edge: "Sobel edge sketch with - / | \\ strokes",
+    flow: "streamlines follow the image's structure tensor — strokes wrap around forms (seeded)",
+    hatch: "pen-and-ink cross-hatch engraving: tone bands from sparse ╱ to ╳ to solid, contours follow edges",
+    stipple: "blue-noise dot stippling · • ● — organic, evenly spaced ink",
   };
+  // ------------------------------------------------- unique structural modes (v0.13)
+  // Shared: gradient field at an arbitrary grid — returns {gx, gy, mag} Float32Arrays.
+  function gradients(g) {
+    const w = g.width, h = g.height, d = g.data;
+    const gx = new Float32Array(w * h), gy = new Float32Array(w * h), mag = new Float32Array(w * h);
+    const at = (x, y) => d[Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const sx = (at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x - 1, y) + at(x - 1, y + 1));
+      const sy = (at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1));
+      const k = y * w + x;
+      gx[k] = sx; gy[k] = sy; mag[k] = Math.hypot(sx, sy);
+    }
+    return { gx, gy, mag, w, h };
+  }
+  // Smoothed structure-tensor orientation: theta of the dominant edge direction (flow runs ALONG edges).
+  function flowField(g, radius) {
+    const { gx, gy, w, h } = gradients(core.blurGray(g, 1.1));
+    const jxx = new Float32Array(w * h), jyy = new Float32Array(w * h), jxy = new Float32Array(w * h);
+    for (let k = 0; k < w * h; k++) { jxx[k] = gx[k] * gx[k]; jyy[k] = gy[k] * gy[k]; jxy[k] = gx[k] * gy[k]; }
+    const box = (src) => { // two-pass box blur, radius cells
+      const r = radius | 0, tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s2 = 0, n = 0; for (let i = -r; i <= r; i++) { const xx = x + i; if (xx >= 0 && xx < w) { s2 += src[y * w + xx]; n++; } } tmp[y * w + x] = s2 / n; }
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s2 = 0, n = 0; for (let i = -r; i <= r; i++) { const yy = y + i; if (yy >= 0 && yy < h) { s2 += tmp[yy * w + x]; n++; } } out[y * w + x] = s2 / n; }
+      return out;
+    };
+    const bxx = box(jxx), byy = box(jyy), bxy = box(jxy);
+    const theta = new Float32Array(w * h), coh = new Float32Array(w * h), en = new Float32Array(w * h);
+    let emax = 1e-9;
+    for (let k = 0; k < w * h; k++) {
+      theta[k] = 0.5 * Math.atan2(2 * bxy[k], bxx[k] - byy[k]) + Math.PI / 2; // along the edge
+      const tr = bxx[k] + byy[k];
+      coh[k] = tr > 1e-9 ? Math.hypot(bxx[k] - byy[k], 2 * bxy[k]) / tr : 0;   // 0 isotropic .. 1 strongly oriented
+      en[k] = tr; if (tr > emax) emax = tr;
+    }
+    for (let k = 0; k < w * h; k++) en[k] /= emax; // 0..1 edge energy
+    return { theta, coh, en, w, h };
+  }
+  const angleGlyph = (theta, set) => { // screen coords, y down; set: 4 glyphs for 0° 45° 90° 135°
+    let a = theta % Math.PI; if (a < 0) a += Math.PI;
+    return set[Math.round(a / (Math.PI / 4)) % 4];
+  };
+
+  /* flow — seeded streamlines traced along the structure tensor; seed density follows ink.
+     opts.density (seeds per cell, default 2.2), opts.flowLen (steps, default 10), opts.seed. */
+  function renderFlow(img, opts) {
+    const cols = opts.width || 80;
+    const { sw, sh } = gridFor(img, cols, 2, 4, opts.aspect);
+    const g = prepGray(img, opts, sw, sh);
+    const rows = sh / 4;
+    const field = flowField(g, 3);
+    const rnd = core.mulberry32(opts.seed == null ? 7 : opts.seed);
+    const ASCII4 = ["-", "\\", "|", "/"], UNI4 = ["─", "╲", "│", "╱"];
+    const set = opts.charset && resolveCharset(opts.charset).length >= 4 ? Array.from(resolveCharset(opts.charset)).slice(0, 4) : UNI4;
+    const cellCh = new Array(cols * rows).fill(null);
+    const cellW = new Float32Array(cols * rows);
+    const ink = (x, y) => { const xx = Math.max(0, Math.min(sw - 1, x | 0)), yy = Math.max(0, Math.min(sh - 1, y | 0)); return g.data[yy * sw + xx]; };
+    const idxAt = (x, y) => Math.max(0, Math.min(sh - 1, y | 0)) * sw + Math.max(0, Math.min(sw - 1, x | 0));
+    const dirAt = (x, y) => field.theta[idxAt(x, y)];
+    const cohAt = (x, y) => field.coh[idxAt(x, y)];
+    const enAt = (x, y) => field.en[idxAt(x, y)];
+    const seeds = Math.floor(cols * rows * (opts.density == null ? 2.2 : opts.density));
+    const maxLen = opts.flowLen == null ? 10 : opts.flowLen;
+    for (let i = 0; i < seeds; i++) {
+      const x0 = rnd() * sw, y0 = rnd() * sh;
+      const v = ink(x0, y0);
+      const c0 = cohAt(x0, y0);
+      if (c0 < 0.15 || enAt(x0, y0) < 0.02) continue; // flat or featureless regions stay empty
+      if (rnd() > Math.pow(v, 1.4) * (0.25 + 0.75 * c0)) continue;
+      for (const sgn of [1, -1]) {
+        let x = x0, y = y0, px = NaN, py = NaN;
+        for (let st = 0; st < maxLen; st++) {
+          const th = dirAt(x, y);
+          let dx = Math.cos(th) * sgn, dy = Math.sin(th) * sgn;
+          if (!Number.isNaN(px) && dx * px + dy * py < 0) { dx = -dx; dy = -dy; } // keep continuity
+          px = dx; py = dy;
+          x += dx * 1.1; y += dy * 1.1;
+          if (x < 0 || y < 0 || x >= sw || y >= sh) break;
+          const vv = ink(x, y);
+          if (vv < 0.12 || cohAt(x, y) < 0.12 || enAt(x, y) < 0.012) break;
+          const cx = Math.min(cols - 1, x / 2 | 0), cy = Math.min(rows - 1, y / 4 | 0);
+          const k = cy * cols + cx;
+          if (vv > cellW[k]) { cellW[k] = vv; cellCh[k] = angleGlyph(dirAt(x, y), set); }
+        }
+      }
+    }
+    const out = [];
+    for (let y = 0; y < rows; y++) { let line = ""; for (let x = 0; x < cols; x++) line += cellCh[y * cols + x] || " "; out.push(line.replace(/\s+$/, "")); }
+    return trimArt(out);
+  }
+
+  /* hatch — engraving: tone bands from sparse diagonals to crosshatch to solid; strong edges draw their contour. */
+  function renderHatch(img, opts) {
+    const cols = opts.width || 80;
+    const { sw, sh } = gridFor(img, cols, 1, 1, opts.aspect);
+    const g = prepGray(img, opts, sw, sh);
+    const rows = sh;
+    const ascii = opts.charset === "ascii";
+    const DIAG = ascii ? "/" : "╱", CROSS = ascii ? "X" : "╳", DARK = ascii ? "#" : "▓", FULL = ascii ? "@" : "█";
+    const EDGE4 = ascii ? ["-", "\\", "|", "/"] : ["─", "╲", "│", "╱"];
+    const { mag } = gradients(g);
+    const field = flowField(g, 2);
+    let emax = 1e-9; for (let k = 0; k < mag.length; k++) emax = Math.max(emax, mag[k]);
+    const sorted = Float32Array.from(mag).sort();
+    const median = sorted[sorted.length >> 1] || 0;
+    const out = [];
+    for (let y = 0; y < rows; y++) {
+      let line = "";
+      for (let x = 0; x < cols; x++) {
+        const k = y * sw + x;
+        const v = g.data[k]; // ink
+        const band = Math.min(6, Math.floor(v * 7));
+        let ch = " ";
+        if (band === 1) ch = (x + y * 2) % 4 === 0 ? "." : " ";
+        else if (band === 2) ch = (x + y) % 3 === 0 ? DIAG : " ";
+        else if (band === 3) ch = (x + y) % 2 === 0 ? DIAG : " ";
+        else if (band === 4) ch = DIAG;
+        else if (band === 5) ch = CROSS;
+        else if (band === 6) ch = v > 0.93 ? FULL : DARK;
+        if (band >= 1 && band <= 4 && mag[k] / emax > (opts.threshold == null ? 0.34 : opts.threshold) && mag[k] > median * 2.5 && field.coh[k] > 0.4) ch = angleGlyph(field.theta[k], EDGE4);
+        line += ch;
+      }
+      out.push(line.replace(/\s+$/, ""));
+    }
+    return trimArt(out);
+  }
+
+  /* stipple — blue-noise thresholded dots; dot size follows ink. */
+  function renderStipple(img, opts) {
+    const cols = opts.width || 80;
+    const { sw, sh } = gridFor(img, cols, 1, 1, opts.aspect);
+    const g = prepGray(img, opts, sw, sh);
+    const ascii = opts.charset === "ascii";
+    const DOTS = ascii ? [".", "*", "@"] : ["·", "•", "●"];
+    const M = core.blueNoiseMatrix(64);
+    const N = 64 * 64;
+    const out = [];
+    for (let y = 0; y < sh; y++) {
+      let line = "";
+      for (let x = 0; x < cols; x++) {
+        const v = g.data[y * sw + x];
+        const t = (M[y % 64][x % 64] + 0.5) / N;
+        line += v > t ? (v > 0.78 ? DOTS[2] : v > 0.45 ? DOTS[1] : DOTS[0]) : " ";
+      }
+      out.push(line.replace(/\s+$/, ""));
+    }
+    return trimArt(out);
+  }
+  // drop fully blank leading/trailing rows (keeps interior spacing)
+  function trimArt(rowsArr) {
+    while (rowsArr.length && !rowsArr[0]) rowsArr.shift();
+    while (rowsArr.length && !rowsArr[rowsArr.length - 1]) rowsArr.pop();
+    return rowsArr.length ? rowsArr.join("\n") : " ";
+  }
+
   function render(img, opts) {
     opts = opts || {};
     const mode = opts.mode || "ascii";
+    if (mode === "flow") return renderFlow(img, opts);
+    if (mode === "hatch") return renderHatch(img, opts);
+    if (mode === "stipple") return renderStipple(img, opts);
     if (mode === "ascii") return renderAscii(img, opts);
     if (mode === "shape") return renderShape(img, opts);
     if (mode === "blocks") return renderAscii(img, Object.assign({}, opts, { charset: opts.charset && opts.charset !== "classic" ? opts.charset : "blocks" }));
@@ -1189,7 +1349,7 @@ const ArtCodec = (() => {
     CHARSETS, MODES, MODE_INFO, BANNER_STYLES, QUADRANTS,
     resolveCharset, gridFor, imageFromGray, edgeStrokes,
     renderAscii, renderShape, renderBraille, renderHalfMono, renderQuadrant, renderSextant,
-    renderAnsi, renderSymbols, renderColorAscii, renderEdge, colorize, frame, FRAMES, rasterize, boxGlyphMask, BOXARMS, glyphTable, atlasTable, toneRGB, fontAtlasFor, FONT16,
+    renderAnsi, renderSymbols, renderColorAscii, renderEdge, renderFlow, renderHatch, renderStipple, flowField, colorize, frame, FRAMES, rasterize, boxGlyphMask, BOXARMS, glyphTable, atlasTable, toneRGB, fontAtlasFor, FONT16,
     textBitmap, renderBanner, render,
     stripAnsi, parseAnsiLine, toHtml, toSvg, xterm256, limitColors, charWidth, strWidth,
     detectKind, decodeBraille, decodeQuadrant, decodeSextant, decodeRamp, decodeAnsi, decode,

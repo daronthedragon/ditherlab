@@ -6,7 +6,7 @@
 
 [![Zero dependencies](https://img.shields.io/badge/runtime%20deps-0-blueviolet)](package.json)
 [![Node](https://img.shields.io/badge/Node-%E2%89%A518-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Tests](https://img.shields.io/badge/tests-103%20passing-brightgreen)](#development)
+[![Tests](https://img.shields.io/badge/tests-110%20passing-brightgreen)](#development)
 [![Showcase](https://img.shields.io/badge/showcase-every%20theme%20%26%20mode-ff8fc8)](https://daronthedragon.github.io/ditherlab/web/showcase.html)
 [![Live](https://img.shields.io/badge/web%20UI-live-7ee0b4)](https://daronthedragon.github.io/ditherlab/web/)
 [![MCP](https://img.shields.io/badge/MCP-server-8a7bff)](#agents-cli-mcp-skill-themes)
@@ -145,6 +145,8 @@ PNG, **JPEG (baseline + progressive, EXIF-rotated)**, **GIF (every frame: dispos
 | `ditherlab sextant <img>` | 2×3 sextant blocks (Unicode 13, needs a modern font) |
 | `ditherlab ansi <img>` | truecolor ANSI half-blocks for terminals (`-p gb` to quantize) |
 | `ditherlab symbols <img>` | **per-cell symbol matching**: every 4×8 cell tries ~300 glyphs (blocks, eighths, quadrants, triangles, diamonds, braille…) with its optimal fg+bg pair — the chafa approach; `--symbols blocks,ascii,lines,all`, `--mono` |
+| `ditherlab flow\|hatch\|stipple <img>` | **unique structural modes**: `flow` traces streamlines along the structure tensor (strokes wrap around forms, flat areas stay empty), `hatch` is pen-and-ink engraving (7 tone bands, sparse ╱ → ╳ → █, contours follow edges), `stipple` is blue-noise dotting · • ● |
+| `ditherlab gen <kind>` | **generative art from nothing**, seeded + reproducible: `attractor` (de Jong chaos — auto-rejects collapsed orbits), `plant` (L-system tree), `maze` (perfect, lint-clean, `--solve`), `truchet` (10 PRINT; arcs/blocks/pipes tilesets), `plasma`, `automaton` (`--rule 0..255`), `rose` (rhodonea / Lissajous); image kinds render through any mode |
 | `ditherlab 3d [shape]` | ray-marched sphere / torus / box / cylinder / capsule / octahedron → any mode; `--rx --ry --rz --zoom`, `--spin`; `--text "GO"` extrudes letters, `--extrude logo.png` a bitmap, `--scene "sphere s=1.1; box op=subtract"` composes with CSG |
 | `ditherlab draw <scene.txt>` | **2D scene DSL** (`rect circle ellipse line poly text`, fills/strokes/shading, units 0–100) → any mode; `--example house\|rocket\|face\|cup\|planet` |
 | `ditherlab auto <img>` | **auto-tune**: search ~100 settings, score each by how much source structure survives the round trip, print the best art + its command; `--save-theme` |
@@ -192,6 +194,68 @@ Common flags: `-w` width in chars (defaults to the terminal width on a TTY), `--
 </p>
 
 <sub>`ditherlab ansi photo.jpg -w 64 -p gb` — truecolor `▀` half-blocks (two pixels per character), here quantized to the Game Boy palette. The image is a real captured run, rendered to SVG with [runshot](https://github.com/daronthedragon/runshot). Raw escapes: [examples/sphere.ans](examples/sphere.ans).</sub>
+
+## Unique art: structure-following strokes and generative pieces
+
+Every image-to-ASCII converter maps tone to characters. `flow` does something different: it computes the image's structure tensor, seeds strokes where there is form, and traces streamlines along it — so the characters *wrap around* the subject like pen strokes, and flat areas stay honestly empty:
+
+```
+                 ─ ───────
+             ╱────────────────╲╲
+            ╱╱╱╱─────────────╲╲╲╲╲╲
+          ╱╱╱╱           ╲─╲╲╲╲╲╲╲╲╲
+                             ╲╲╲╲╲╲╲╲╲
+                               ╲╲╲╲╲╲╲╲
+                                 ╲││╲╲╲
+                                  ││││││
+                                  ││││││
+                                   │││││
+                                   │││││
+       │╲                         ││││││
+       ││╲                       ╱│╱│││
+        │╲╲                     ╱╱╱╱╱│╱────╱────╱───
+        │╲╲╲╲╲                ╱╱╱╱╱──│──────────│───
+         ╲╲╲╲╲╲╲─           ╱╱╱╱│╱ ──│   ─── │─││
+          ╲╲╲╲╲╲╲──────────╱╱╱│ │  ─────       │────
+              ╲╲───────────╱╱   │ │         │   │───
+                                │     ──   ──│  ────
+                              ╱─│──  │  │     ──────
+                              │││││─────│─   │─  ───
+                              │╲││─  ││─│─│  │ ││───
+                              │╱││││ │  │ │── ─│
+                               ││││ ││  │ │    │ │
+```
+
+<sub>`ditherlab flow --demo -w 52` — streamlines follow the sphere's contour; nothing is drawn where there is no structure. Orientation is tested: vertical stripes must yield `│` strokes.</sub>
+
+`hatch` is a seven-band pen-and-ink engraving (bare paper → `.` → spaced `╱` → dense `╱` → `╳` → `▓` → `█`, with contours overriding on strong edges — and only on real edges, not smooth ramps: the override requires the gradient to beat 2.5× the image median). `stipple` places `· • ●` through the blue-noise mask, so dots never clump — the sparse band is tested for zero 2×2 blocks.
+
+And `gen` makes art from nothing, deterministically:
+
+```
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⡠⡐⡐⠠⡀⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢀⣋⠆⡠⠔⡑⠌⠊⡢⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⡀⠠⠀⠄⠠⡒⢐⠜⠀⠀⡀⠀⠂⠠⠑⡐⠀⠀⡀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⣀⢄⢄⢄⠄⡂⡁⡠⠀⡂⡐⡈⡰⡡⠂⡀⠄⠀⡀⠠⠀⢀⠐⠨⠂⠅⠄⠅⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⡄⡊⡑⡀⠄⢔⠰⡐⡠⠀⠁⠁⠀⡂⠄⡪⠂⠀⠀⠀⠀⠀⠀⠀⠀⠀⠡⠡⢁⠀⠐⠀⠀⠀
+⠀⠀⠀⠀⡠⡏⠄⠂⠔⡐⠅⢔⠨⡀⡈⢢⠨⡀⡅⢄⢀⡃⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢁⢂⠂⠄⠐⠀⠀
+⠀⠀⢀⠜⠨⡐⠨⠠⢐⠡⠁⡁⠡⡃⢕⠠⢑⢎⡪⠁⠕⠘⠨⠁⢃⡑⡐⡐⡐⠄⡀⡀⠀⠀⠐⡈⢂⠠⠈⠀
+⠀⠀⢎⢊⠄⡅⠠⢀⠐⡈⠌⠀⡁⠄⢁⠨⠀⡘⠔⡨⠔⠐⡈⢈⢂⢌⢔⠢⡂⠁⡐⢨⠐⡠⠀⢂⢂⢂⠁⠀
+⠀⡨⠁⠂⠈⠌⠆⠄⠠⠠⠁⢐⠠⠐⠠⠠⠀⢂⠑⡜⠐⠐⠈⠠⠂⠁⠀⠈⠒⠅⡢⢁⠑⠈⠐⠀⠨⡀⢂⠀
+⢀⠆⠀⠂⠀⠀⠈⠈⠌⢀⠁⡀⠠⠁⠀⠀⢀⢐⠌⠂⠄⠠⠨⠈⠀⠀⠀⠀⠀⠀⠀⠐⠐⠐⠠⢁⢀⢀⠢⡂
+⢰⠀⠀⠀⡀⠠⢀⠀⡀⡀⠄⡐⠠⠂⠊⡐⠁⠁⠀⠨⢂⠔⢁⠂⠔⠀⢂⠂⠂⠂⠂⠂⠂⡂⠂⠂⠁⠑⡨⠃
+⠸⡀⠅⠐⠀⠂⠂⠈⠀⠄⠀⠀⠂⠈⠀⠀⠀⠀⠂⠐⢱⠋⡒⠐⠀⠁⠀⠀⠄⠁⢀⠐⡀⠄⠄⠑⠈⠀⠀⠀
+⢱⢁⠄⠀⠂⠄⠀⠂⠀⠀⠀⠀⠀⠀⠀⠀⠀⡀⠀⠈⡔⡈⡀⠄⠄⠔⠐⠁⠀⠁⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠐⢪⠨⠀⡀⠀⠀⠀⠀⠀⢀⠀⡀⡀⡀⠠⢀⡠⡤⢊⠂⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠑⠡⠠⠢⡒⢕⠑⡁⠑⠈⠄⠄⢀⠁⡈⠂⡂⢔⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠁⠈⠈⠐⠒⠐⢂⠂⡂⠕⢨⢢⠂⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠁⠃⠣⠀⠄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠁⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀
+```
+
+<sub>`ditherlab gen attractor --seed 42 -w 56` — a de Jong strange attractor; seeds whose orbits collapse are auto-rejected, so every seed gives a real form. Also: `plant`, `maze --solve`, `truchet --tiles arcs`, `plasma`, `automaton --rule 90` (Sierpinski, verified cell-by-cell in tests), `rose --lissajous 3,2`.</sub>
 
 ## Director: cinematic motion, honestly
 
@@ -490,7 +554,7 @@ The skill ships with an eval (`skill/eval.json`, runnable with [skillsmith](http
 npm test
 ```
 
-103 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
+110 tests, `node:test`, no dev dependencies either: a robustness sweep (every mode × degenerate sizes × noise/flat/alpha inputs × random options must render, decode, rasterize and export), dither math (kernel energy
 conservation, Bayer and blue-noise matrix properties, Hilbert coverage,
 palette purity, auto-palette bounds), exact braille / quadrant / sextant and
 PNG round-trips, ANSI encode/decode fidelity, HTML/SVG export, GIF LZW verified

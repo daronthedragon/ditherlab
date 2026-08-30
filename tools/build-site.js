@@ -69,6 +69,15 @@ function showcase(photoPath) {
   card("mindmap", "ditherlab mindmap map.txt", TextViz.renderMindmap("mindmap\n root((ditherlab))\n  Art\n   braille\n   symbols\n  Diagrams\n   flowchart\n   sequence\n  Motion\n   cameras\n  Agents"));
   card("bar chart", "ditherlab chart data.csv", TextViz.chart("lang,share\nJS,62\nPython,51\nRust,13\nGo,11", { width: 44 }));
   card("column chart", "ditherlab chart data.csv --dir TB", TextViz.chart("a,4\nb,9\nc,2\nd,7\ne,5", { dir: "TB", height: 6 }));
+  const Gen = require("../src/gen.js");
+  card("flow mode", "ditherlab flow photo.jpg -w 60", codec.render(demo, { mode: "flow", width: 60 }));
+  card("hatch mode", "ditherlab hatch photo.jpg -w 60", codec.render(demo, { mode: "hatch", width: 60 }));
+  card("stipple mode", "ditherlab stipple photo.jpg -w 60", codec.render(demo, { mode: "stipple", width: 60 }));
+  card("gen attractor", "ditherlab gen attractor --seed 42 -w 60", codec.render(Gen.run("attractor", { seed: 42 }).image, { mode: "braille", width: 60 }));
+  card("gen plant", "ditherlab gen plant -w 60", codec.render(Gen.run("plant", { seed: 7 }).image, { mode: "braille", width: 60 }));
+  card("gen maze --solve", "ditherlab gen maze --cols 12 --rows 6 --solve", Gen.run("maze", { cols: 12, rows: 6, seed: 5, solve: true }).text);
+  card("gen truchet arcs", "ditherlab gen truchet --tiles arcs", Gen.run("truchet", { width: 40, rows: 8, tiles: "arcs", seed: 3 }).text);
+  card("gen automaton rule 90", "ditherlab gen automaton --rule 90 --mode half", codec.render(Gen.run("automaton", { rule: 90, px: 120 }).image, { mode: "half", width: 60 }));
   html += cards.splice(0).join("") + "</div>";
   html += "<h2>FIGlet fonts (" + Figlet.names().length + " bundled, full smushing)</h2><div class=\"grid\">";
   for (const n of Figlet.names()) card(n, 'ditherlab figlet "Hello" -f ' + n, Figlet.render("Hello", Figlet.font(n)));

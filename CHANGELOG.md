@@ -3,6 +3,23 @@
 All notable changes. Versions are tags on `main`; every entry was verified by
 `node --test`, the browser QA, and (from 0.7) `tools/packcheck.js` in CI.
 
+## 0.13.0
+- **Three structural render modes** that don't look like an image converter:
+  `flow` (streamlines traced along the smoothed structure tensor; coherence
+  and gradient-energy gates keep flat regions empty; orientation verified by
+  test — vertical stripes must render as │), `hatch` (seven-band pen-and-ink
+  engraving with contour override gated to genuinely exceptional gradients),
+  `stipple` (blue-noise dots · • ● — sparse band tested clump-free). All
+  seeded, tone-pipeline aware, available everywhere (auto, fx, themes, web).
+- **`ditherlab gen`** — generative art from nothing, deterministic per seed:
+  de Jong attractors (collapsed orbits auto-rejected via an orbit-spread
+  probe), L-system plants, perfect mazes (spanning-tree property asserted;
+  lint-clean walls; `--solve`), 10 PRINT truchet fields (5 tilesets),
+  value-noise plasma, elementary automata (rule 90 verified as Pascal mod 2),
+  rhodonea/Lissajous curves. Image kinds render through any mode.
+- MCP: `generate_art` tool (23 tools). Skill: references/generative.md.
+  110 tests.
+
 ## 0.12.0
 - **Five diagram kinds, auto-detected** (`diagram`): sequence diagrams
   (lifelines, solid/dashed/async/lost arrows, self-messages, activation bars,

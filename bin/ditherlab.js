@@ -18,6 +18,7 @@ const Diagram = require("../src/diagram.js");
 const Lint = require("../src/lint.js");
 const Fx = require("../src/fx.js");
 const TextViz = require("../src/textviz.js");
+const Gen = require("../src/gen.js");
 
 const HELP = `ditherlab — dithering & ASCII art, both directions
 
@@ -46,6 +47,9 @@ Usage:
                                          --style single|rounded|double|heavy|ascii|shadow|sketch  --dir TB|LR|BT|RL
                                          --color (ANSI per-node colors)   subgraph … end draws labeled containers
                                          -o out.png renders it; seq/mindmap/timeline also have their own subcommands
+  ditherlab gen <kind> [options]         generative art from nothing (seeded, reproducible): truchet, maze,
+                                         attractor, plant, plasma, automaton, rose — --list explains each;
+                                         image kinds render through any --mode (braille default); --seed n
   ditherlab chart <file|text|->          bar chart from CSV/markdown/JSON: horizontal bars (block eighths, precise),
                                          --dir TB columns, --spark one-liner, --sorted, --color, --height n
   ditherlab table <file|text|->          box-drawing table from markdown | CSV/TSV | JSON; --style … | markdown | minimal
@@ -144,8 +148,8 @@ function fail(msg) {
 function parseArgs(argv) {
   const opts = { _: [] };
   const alias = { w: "width", a: "alg", c: "charset", o: "out", p: "palette", h: "help", f: "font" };
-  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip", "linear", "oklab", "list", "center", "right", "fix", "pad", "junctions", "strict", "ascii", "unicode", "no-header", "rules", "no-title", "global", "write", "all", "crt", "spin-3d", "spark", "sorted"]);
-  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate", "tabs", "max-width", "padding", "margin", "intensity", "height"]);
+  const flags = new Set(["paper", "invert", "no-serpentine", "demo", "help", "edges", "space", "color", "json", "spin", "loop", "render", "help-dsl", "mono", "no-shadows", "levels", "trim", "flip", "linear", "oklab", "list", "center", "right", "fix", "pad", "junctions", "strict", "ascii", "unicode", "no-header", "rules", "no-title", "global", "write", "all", "crt", "spin-3d", "spark", "sorted", "solve", "soup", "lissajous"]);
+  const numeric = new Set(["width", "brightness", "contrast", "gamma", "threshold", "seed", "aspect", "scale", "strength", "sharpen", "blur", "radius", "rx", "ry", "rz", "zoom", "shininess", "fps", "frames", "depth", "px", "budget", "rows", "clahe", "gray-levels", "rotate", "tabs", "max-width", "padding", "margin", "intensity", "height", "cols", "iterations", "rule", "n", "d"]);
   for (let i = 0; i < argv.length; i++) {
     let a = argv[i];
     if (a === "--") { opts._.push(...argv.slice(i + 1)); break; }
@@ -641,6 +645,29 @@ async function main() {
     emit(out, opts, { kind: kind || "diagram" });
     return;
   }
+  if (cmd === "gen" || cmd === "generate") {
+    if (opts.list || !opts._[0]) {
+      for (const k of Gen.KINDS) process.stdout.write(k.padEnd(10) + " " + Gen.KIND_INFO[k] + "\n");
+      if (!opts.list && !opts._[0]) process.stderr.write("\nusage: ditherlab gen <kind> [--seed n] [--mode m] [-w n]\n");
+      return;
+    }
+    let r;
+    try {
+      r = Gen.run(opts._[0], {
+        width: opts.width, rows: opts.rows, cols: opts.cols, seed: opts.seed, style: opts.style, tiles: opts.tiles,
+        solve: !!opts.solve, params: opts.params, iterations: opts.iterations, depth: opts.depth,
+        rule: opts.rule, soup: !!opts.soup, n: opts.n, d: opts.d, lissajous: opts.lissajous, px: opts.px,
+      });
+    } catch (e) { fail(e.message); }
+    if (r.text) { emit(r.text, opts, { kind: "gen:" + opts._[0], meta: r.meta }); return; }
+    const ropts = renderOpts(opts, opts.mode || "braille");
+    if (!ropts.width) ropts.width = 64;
+    let art = renderFit(r.image, ropts);
+    if (r.meta && !opts.json) process.stderr.write("params: " + JSON.stringify(r.meta) + "\n");
+    emit(art, opts, Object.assign({ kind: "gen:" + opts._[0] }, r.meta ? { params: r.meta } : {}));
+    return;
+  }
+
   if (cmd === "chart") {
     const src = readTextArg(opts, "chart");
     let out;
